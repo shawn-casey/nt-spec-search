@@ -250,7 +250,12 @@ function SourceFooter({ hits, note }: { hits: Hit[]; note: string }) {
     <footer className="spec-src">
       <p>
         {docLabel(r.doc)} {t(`${r.doc}, page ${pages.join(', ')}`, `${r.doc}、${pages.join('、')}ページ`)}
-        {checked && <span className="spec-checked"> · {checked}</span>}
+        {checked && (
+          <>
+            {' · '}
+            <span className={`spec-checked${r.ver === 'ed' ? ' is-edited' : ''}`}>{checked}</span>
+          </>
+        )}
       </p>
       {o && (
         <p>
@@ -482,9 +487,9 @@ function NotSure({ a, choose }: { a: Answer; choose: (h: Hit) => void }) {
   const missing = a.missing.filter((x) => !/^[A-Z0-9/]+$/.test(x)).map((x) => `“${x}”`);
   const unasked = a.unasked.map((x) => `“${x}”`);
   return (
-    <div className="note spec-unsure" role="status">
+    <div className="callout callout-caution spec-unsure" role="status">
+      <p className="callout-title">{t('Not sure which spec you mean.', '確信がありません。どの仕様のことですか？')}</p>
       <p>
-        <strong>{t('Not sure which spec you mean.', '確信がありません。どの仕様のことですか？')}</strong>{' '}
         {missing.length > 0 &&
           t(`No row of the ${m} spec table says ${missing.join(' and ')}, so none is shown as the answer. `, `${m} の仕様表に${missing.join('・')}を含む行がないため、回答としては表示しません。`)}
         {!missing.length && unasked.length > 0 &&
@@ -869,7 +874,7 @@ export default function SpecSearch() {
       </p>
       {!q && (
         <div className="spec-examples">
-          <span className="spec-examples-label">{t('Examples', '例')}</span>
+          <span className="spec-examples-label">{t('Try', '例')}</span>
           {EXAMPLES().map((x) => (
             <button key={x} type="button" className="chip" onClick={() => run(x)}>
               {x}
@@ -882,14 +887,15 @@ export default function SpecSearch() {
       {gate.kind === 'loading' && q && <p className="muted spec-loading">{t('Loading the spec table…', '仕様表を読み込んでいます…')}</p>}
 
       {e && answer?.state === 'no-machine' && (
-        <div className="note spec-pick">
-          <p>{t('Which machine? Add its name to the question, or pick one:', 'どの機種ですか？質問に機種名を入れるか、下から選んでください。')}</p>
+        <div className="callout spec-pick">
+          <p className="callout-title">{t('Which machine?', 'どの機種ですか？')}</p>
+          <p>{t('Add its name to the question, or pick one:', '質問に機種名を入れるか、下から選んでください。')}</p>
           <MachinePicker e={e} q={q} run={run} />
         </div>
       )}
 
       {e && answer?.state === 'cross-unsupported' && (
-        <div className="note spec-pick">
+        <div className="callout spec-pick">
           <p>
             {t(
               'Questions across machines cover only bar capacity, max. turning diameter and max. turning length for now. Pick a machine to see its row:',
@@ -905,8 +911,8 @@ export default function SpecSearch() {
       {e && answer?.state === 'no-table' && <NoTable name={answer.machine!.name} />}
 
       {e && answer?.state === 'no-row' && (
-        <div className="note spec-norow" role="status">
-          <p>
+        <div className="callout callout-caution spec-norow" role="status">
+          <p className="callout-title">
             <strong>
               {answer.concept?.id === 'nc'
                 ? t(`NC specifications are not covered: the ${m} spec table has no NC unit row.`, `NC仕様は収録していません。${m} の仕様表に NC装置の行はありません。`)
@@ -923,9 +929,10 @@ export default function SpecSearch() {
       )}
 
       {e && answer?.state === 'nothing' && (
-        <div className="note spec-nothing" role="status">
+        <div className="callout spec-nothing" role="status">
+          <p className="callout-title">{t(`Nothing in the ${m} spec table matches.`, `${m} の仕様表に該当する行がありません。`)}</p>
           <p>
-            {t(`Nothing in the ${m} spec table matches. Try other words, or look through all its specs below.`, `${m} の仕様表に該当する行がありません。別の言葉で試すか、下の全仕様をご覧ください。`)}
+            {t('Try other words, or look through all its specs below.', '別の言葉で試すか、下の全仕様をご覧ください。')}
             {enOnlyHint && ` ${enOnlyHint}`}
           </p>
           <ScopeNote />
@@ -954,8 +961,11 @@ export default function SpecSearch() {
 
       {e && !q && (
         <section className="spec-cover">
-          <h3>{t(`Machines in the spec table (${e.index.models.length})`, `仕様表に入っている機種（${e.index.models.length}）`)}</h3>
-          <div className="spec-chips">
+          <h2 className="spec-cover-title">
+            {t(`Machines in the spec table (${e.index.models.length})`, `仕様表に入っている機種（${e.index.models.length}）`)}
+            <span className="spec-cover-hint">{t('Pick one to see all its specs', '選ぶと全仕様を表示します')}</span>
+          </h2>
+          <div className="spec-chips spec-machine-grid">
             {e.index.models.map((x) => (
               <button key={x} type="button" className="chip" aria-pressed={x === browse} onClick={() => setParams(new URLSearchParams({ m: x }))}>
                 {x}
@@ -987,8 +997,8 @@ function NoTable({ name }: { name: string }) {
   const s = m ? SPECS[m.id] : undefined;
   const n = plainName(name);
   return (
-    <div className="note spec-notable">
-      <p>
+    <div className="callout spec-notable">
+      <p className="callout-title">
         <strong>{t(`There is no manual spec table for the ${n} here yet.`, `${n} の取扱説明書の仕様表はまだ収録されていません。`)}</strong>
       </p>
       {s && s.maxDia !== null && (

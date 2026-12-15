@@ -59,12 +59,20 @@ export default function Layout() {
 
   // Update data asks for the editor password itself.
   const showPage = lock === 'open' || pathname === '/update';
+  // Search and Machines are for everyone; the two editor pages sit apart at the end of the bar.
   const nav = [
     { to: '/', label: t('Search', '検索'), end: true },
     { to: '/machines', label: t('Machines', '機種一覧') },
-    { to: '/update', label: t('Update data', 'データ更新'), cls: 'nav-update' },
+  ];
+  const editorNav = [
+    { to: '/update', label: t('Update data', 'データ更新') },
     { to: '/how-to-update', label: t('How to update', '更新手順') },
   ];
+  const tab = (n: { to: string; label: string; end?: boolean }) => (
+    <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : undefined)}>
+      {n.label}
+    </NavLink>
+  );
 
   return (
     <>
@@ -79,7 +87,7 @@ export default function Layout() {
           {loggedIn && (
             <button
               type="button"
-              className="btn btn-sm btn-secondary head-logout"
+              className="head-logout"
               onClick={async () => {
                 unlocked = false;
                 setLoggedIn(false);
@@ -95,11 +103,13 @@ export default function Layout() {
       <div className="nav-stack">
         <nav className="nav" aria-label={t('Spec Search', '仕様検索')}>
           <div className="wrap nav-inner">
-            {nav.map((n) => (
-              <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => [n.cls, isActive ? 'active' : ''].filter(Boolean).join(' ')}>
-                {n.label}
-              </NavLink>
-            ))}
+            <div className="nav-group">{nav.map(tab)}</div>
+            <div className="nav-group nav-editor" role="group" aria-label={t('For editors', '編集担当向け')}>
+              <span className="nav-editor-label" aria-hidden="true">
+                {t('Editors', '編集担当')}
+              </span>
+              {editorNav.map(tab)}
+            </div>
           </div>
         </nav>
       </div>
@@ -107,7 +117,7 @@ export default function Layout() {
         {showPage ? (
           <Outlet />
         ) : lock === 'locked' ? (
-          <div className="wrap page">
+          <div className="wrap page gate">
             <SpecLogin
               onDone={() => {
                 unlocked = true;

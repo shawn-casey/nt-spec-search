@@ -14,7 +14,6 @@ const docName = (doc: string) => {
   const k = docKind(doc);
   return k === 'catalog' ? t('Catalog', 'カタログ') : k === 'ja' ? t('Japanese manual', '日本語版取説') : t('English manual', '英語版取説');
 };
-const langName = (l: string) => (l === 'ja' ? t('Japanese', '日本語') : t('English', '英語'));
 const machinePath = (name: string) => `/machines/${encodeURIComponent(name)}`;
 
 function MachineList({ e }: { e: Engine }) {
@@ -34,7 +33,7 @@ function MachineList({ e }: { e: Engine }) {
 
   return (
     <>
-      <p className="lead">
+      <p className="lead machines-lead">
         {t(
           `${e.index.models.length} machines have a manual spec table here. Open one to see all its specs.`,
           `${e.index.models.length} 機種の取説の仕様表を収録しています。機種を開くと全仕様を表示します。`,
@@ -43,20 +42,20 @@ function MachineList({ e }: { e: Engine }) {
       <ul className="machine-list">
         {e.index.models.map((name) => {
           const m = info.get(name);
-          const langs = ['ja', 'en'].filter((l) => m?.langs.includes(l));
           return (
             <li key={name}>
               <Link className="card machine-card" to={machinePath(name)}>
-                <span className="machine-name">{name}</span>
-                <span className="machine-langs">{langs.map(langName).join(t(' · ', '・'))}</span>
+                <span className="machine-top">
+                  <span className="machine-name">{name}</span>
+                  <span className="machine-rows">{t(`${m?.rows ?? 0} values`, `${m?.rows ?? 0} 項目`)}</span>
+                </span>
                 <span className="machine-docs">
                   {m?.docs.map((d) => (
-                    <span key={d}>
-                      {docName(d)} <span className="machine-doc">{d}</span>
+                    <span key={d} className="machine-doc-line">
+                      <span className="machine-doc-kind">{docName(d)}</span> <span className="machine-doc">{d}</span>
                     </span>
                   ))}
                 </span>
-                <span className="machine-rows">{t(`${m?.rows ?? 0} values`, `${m?.rows ?? 0} 項目`)}</span>
               </Link>
             </li>
           );
@@ -118,12 +117,14 @@ export function MachinePage() {
             <>
               <div className="machine-head">
                 <h1>{name}</h1>
-                {e.siteIdOf(name) && (
-                  <a className="text-link small" href={learningCenterPage(e.siteIdOf(name)!)} target="_blank" rel="noreferrer">
-                    {t('Learning Center page', 'ラーニングセンターの機種ページ')}
-                  </a>
-                )}
-                <MachineRowsButton name={name} />
+                <div className="machine-actions">
+                  {e.siteIdOf(name) && (
+                    <a className="text-link small" href={learningCenterPage(e.siteIdOf(name)!)} target="_blank" rel="noreferrer">
+                      {t('Learning Center page', 'ラーニングセンターの機種ページ')}
+                    </a>
+                  )}
+                  <MachineRowsButton name={name} />
+                </div>
               </div>
               <MachineTable key={name} e={e} model={name} lang={lang} />
             </>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { HashRouter, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { HashRouter, MemoryRouter, Route, Routes, useSearchParams } from 'react-router-dom';
 import Layout from './components/Layout';
 import { t, useLang } from './i18n';
 import HowToUpdate from './pages/HowToUpdate';
@@ -25,9 +25,12 @@ function Router({ children }: { children: ReactNode }) {
 }
 
 function SearchPage() {
+  // With a question on screen the answer is the page's heading; the title only stays for screen readers.
+  const [params] = useSearchParams();
+  const asked = !!params.get('q');
   return (
-    <div className="wrap page">
-      <div className="page-head">
+    <div className="wrap page search-page">
+      <div className={asked ? 'visually-hidden' : 'page-head page-head-search'}>
         <h1>{t('Spec search', '仕様検索')}</h1>
       </div>
       <SpecSearch />
