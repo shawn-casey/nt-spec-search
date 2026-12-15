@@ -1,0 +1,76 @@
+# Deploys Spec Search to Cloudflare on every push to main: test, build, find or create the
+# KV namespace, wrangler deploy.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   a token made from the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID  shown on the Cloudflare dashboard (Workers & Pages > Overview)
+# Without them the tests and the build still run, and the deploy is skipped with a warning.
+#
+# The spec table is NOT in this repo: it lives in Workers KV (namespace "nt-spec-search-data")
+# and is changed from the site's Update data page, so a code deploy never touches it.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production
+  cancel-in-progress: true
+
+jobs:
+  cloudflare:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      KV_TITLE: nt-spec-search-data
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Secrets missing
+        if: env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == ''
+        run: echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set, so the Cloudflare deploy was skipped. Add them under Settings > Secrets and variables > Actions, then re-run this workflow."
+
+      - name: Find or create the spec storage
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          find_id() {
+            npx wrangler kv namespace list | node -e '
+              let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+                const list = JSON.parse(s.slice(s.indexOf("[")));
+                const hit = list.find((n) => n.title === process.env.KV_TITLE);
+                process.stdout.write(hit ? hit.id : "");
+              });'
+          }
+          id=$(find_id)
+          if [ -z "$id" ]; then
+            npx wrangler kv namespace create "$KV_TITLE" > /dev/null
+            id=$(find_id)
+          fi
+          if [ -z "$id" ]; then echo "::error::Could not find or create the KV namespace $KV_TITLE"; exit 1; fi
+          sed -i "s/{ \"binding\": \"SPECS\" }/{ \"binding\": \"SPECS\", \"id\": \"$id\" }/" wrangler.jsonc
+          grep -q "\"id\": \"$id\"" wrangler.jsonc
+
+      - name: Deploy to Cloudflare
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          npx wrangler deploy | tee deploy.log
+          url=$(grep -oE 'https://[^ ]+workers\.dev' deploy.log | head -1)
+          echo "### Deployed to Cloudflare" >> "$GITHUB_STEP_SUMMARY"
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"

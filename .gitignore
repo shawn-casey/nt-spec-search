@@ -1,0 +1,28 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+node_modules
+dist
+dist-offline
+*.local
+.wrangler
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?
+
+# Local Worker secrets for `wrangler dev`
+.dev.vars*
+
+# Build output of npm run build:offline (it embeds the private table)
+Spec Search (offline).html
+
+# The machine spec table is private: it lives in Cloudflare KV, never in this repo.
+# A local copy here is used by npm run dev, the offline build and the data tests.
+src/data/private/
+*.xlsx
