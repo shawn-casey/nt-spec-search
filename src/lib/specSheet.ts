@@ -39,6 +39,7 @@ export const SHEET_COLS: { key: string; en: string; ja: string; w: number }[] = 
   { key: 'cj', en: 'Conflict note (JA)', ja: '相違メモ（日）', w: 30 },
   { key: 'xs', en: 'Same value in another edition', ja: '他の版の同じ値', w: 20 },
   { key: 'upd', en: 'Last edited', ja: '最終編集日', w: 11 },
+  { key: 'n', en: 'Check note', ja: '確認メモ', w: 30 },
 ];
 
 export const STATUS_CODES: Record<string, { en: string; ja: string }> = {
@@ -52,6 +53,10 @@ export const STATUS_CODES: Record<string, { en: string; ja: string }> = {
   cf: { en: 'English and Japanese manuals disagree', ja: '英語版と日本語版で値が異なる' },
   ed: { en: 'Edited by staff (not re-checked against a manual)', ja: '社内で編集（取説とは未照合）' },
 };
+
+/** Check note for a row added from a change sheet whose value was found on the cited PDF page. */
+export const pdfCheckedNote = (date: string, doc: string, page: string) =>
+  `Checked against the PDF (${doc} p.${page}) on ${date} / ${date} PDF（${doc} p.${page}）と照合`;
 
 const OTHER = /^(.*) = (.*) \((\S+) p\.(.+)\)$/;
 const str = (v: unknown) => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v)).trim();
@@ -218,6 +223,7 @@ export function compile(prev: SpecData, recs: Rec[], today = new Date().toISOStr
     if (contentChanged && (!b || (b.s ?? '') === (r.s ?? ''))) {
       r.s = 'ed';
       r.upd = today;
+      r.n = '';
       const p = r.pair && byId.get(r.pair);
       if (p && (p.s === 'ej' || p.s === 'tx')) p.s = '2x';
     }

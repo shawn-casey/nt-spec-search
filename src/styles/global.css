@@ -499,3 +499,42 @@ h2.spec-item { font-size: 22px; line-height: 1.4; text-transform: none; letter-s
 @media (max-width: 760px) {
   .machine-list { grid-template-columns: 1fr; }
 }
+
+/* Update data: change sheets */
+.head-logout { flex: none; height: 32px; padding: 0 10px; font-size: 13px; }
+.spec-admin-main { border-top: 4px solid var(--accent); }
+.spec-admin-sub { font-size: 16px; margin: 20px 0 8px; }
+.spec-admin-files { display: grid; gap: 12px; }
+.spec-admin-files label { display: grid; gap: 4px; font-size: 14px; }
+.spec-admin-pdfs { margin: 8px 0; padding-left: 18px; }
+.spec-admin-machine { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.spec-admin-machine select { max-width: 260px; height: 36px; }
+.spec-admin-fields { display: grid; grid-template-columns: 1fr minmax(160px, 240px); gap: 12px; }
+.spec-admin-advanced summary { cursor: pointer; font-weight: 700; }
+.spec-admin-summary { font-size: 14px; }
+.spec-done p { margin: 4px 0; }
+.spec-preview section { margin: 12px 0 20px; }
+.spec-preview h3 { font-size: 15px; margin: 0 0 6px; }
+.spec-preview-table { width: 100%; font-size: 14px; }
+.spec-preview-table th, .spec-preview-table td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.spec-preview-table tr.is-warn td { background: var(--danger-tint); }
+.spec-mark { display: inline-block; min-width: 1.2em; font-weight: 700; text-align: center; }
+.spec-mark.is-ok { color: #1d7a3e; }
+.spec-mark.is-warn { color: #b25e00; }
+.spec-mark.is-none { color: var(--ink-3, #888); }
+.spec-act { font-weight: 700; }
+.spec-act.is-remove { color: var(--danger); }
+.spec-warn-text { color: #9e2421; }
+.spec-anyway { display: block; margin: 8px 0 12px; padding: 10px 12px; background: var(--danger-tint); font-size: 14px; }
+@media (max-width: 640px) { .spec-admin-fields { grid-template-columns: 1fr; } }
+
+/* How to update */
+.howto h2 { margin: 32px 0 10px; }
+.howto-rule { border-left: 4px solid var(--danger); }
+.howto-folders th { white-space: nowrap; padding-right: 16px; text-align: left; }
+.howto-folders td, .howto-folders th, .howto-marks td, .howto-marks th { padding: 6px 8px; vertical-align: top; }
+.howto-job { margin: 12px 0; }
+.howto-job h3 { margin: 0 0 6px; font-size: 16px; }
+.howto-job ol, .howto-steps { margin: 0; padding-left: 22px; }
+.howto-job li, .howto-steps li { margin: 4px 0; }
+.howto-prompt pre { white-space: pre-wrap; background: var(--surface-2); padding: 16px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.55; max-height: 480px; overflow: auto; }

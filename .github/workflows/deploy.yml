@@ -70,6 +70,7 @@ jobs:
       - name: Deploy to Cloudflare
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: |
+          set -o pipefail
           npx wrangler deploy | tee deploy.log
           url=$(grep -oE 'https://[^ ]+workers\.dev' deploy.log | head -1)
           echo "### Deployed to Cloudflare" >> "$GITHUB_STEP_SUMMARY"

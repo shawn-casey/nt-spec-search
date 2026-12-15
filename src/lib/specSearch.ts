@@ -27,6 +27,7 @@ export interface SpecRow {
   conflictJa: string; // Japanese conflict note ('cj'), '' when the data has none
   xs: string; // extra column ('xs'), '' when absent
   updated: string; // date of the last staff edit ('upd'), '' when never edited
+  note?: string; // check note ('n'), e.g. "checked against the PDF on ..." for rows added from a change sheet
 }
 
 export interface SpecData {
@@ -37,7 +38,7 @@ export interface SpecData {
 
 export function decode(raw: { cols: string[]; rows: string[][]; site: Record<string, string>; built: string }): SpecData {
   const ix = (c: string) => raw.cols.indexOf(c);
-  const [m, e, l, g, i, o, v, u, r, d, p, x, s, c, cj, xs, upd] = ['m', 'e', 'l', 'g', 'i', 'o', 'v', 'u', 'r', 'd', 'p', 'x', 's', 'c', 'cj', 'xs', 'upd'].map(ix);
+  const [m, e, l, g, i, o, v, u, r, d, p, x, s, c, cj, xs, upd, n] = ['m', 'e', 'l', 'g', 'i', 'o', 'v', 'u', 'r', 'd', 'p', 'x', 's', 'c', 'cj', 'xs', 'upd', 'n'].map(ix);
   // A column the data does not have (yet) reads as ''.
   const at = (a: string[], k: number) => (k >= 0 ? (a[k] ?? '') : '');
   return {
@@ -46,7 +47,7 @@ export function decode(raw: { cols: string[]; rows: string[][]; site: Record<str
     rows: raw.rows.map((a) => ({
       model: at(a, m), edition: at(a, e), lang: at(a, l) as 'en' | 'ja', group: at(a, g), item: at(a, i), option: at(a, o), value: at(a, v),
       unit: at(a, u), remarks: at(a, r), doc: at(a, d), page: at(a, p), other: at(a, x), ver: at(a, s) as Verification, conflict: at(a, c),
-      conflictJa: at(a, cj), xs: at(a, xs), updated: at(a, upd),
+      conflictJa: at(a, cj), xs: at(a, xs), updated: at(a, upd), note: at(a, n),
     })),
   };
 }

@@ -21,7 +21,11 @@ The spec table is **not in this repository** (the repository is public). It live
    - `EDITOR_PASSWORD` also opens Update data.
 
    Changing a password logs out everyone who used the old one.
-4. **Load the data:** open `/#/update`, enter the editor password, upload the master Excel file (`Nakamura-Tome spec table (master).xlsx`), check the preview and publish.
+4. **Load the data:** open `/#/update`, enter the editor password, and under "Replace the whole table (advanced)" upload the master Excel file (`Nakamura-Tome spec table (master).xlsx`), check the preview and publish.
+
+## Everyday updates
+
+Staff change the table with **change sheets** (`src/lib/changeSheet.ts`): a small Excel file, sheet "Changes", one row per Change, Add or Remove. The Update data page applies it to the current table, checks the values against the manual PDFs attached with it (`src/lib/pdfCheck.ts`, pdf.js loaded on that page only), shows every change, and after publishing downloads the new master Excel. Every publish and rollback records who did it. The How to update page (`#/how-to-update`) explains the process for staff, with the prompt for filling a sheet from a new manual with Genspark or another assistant.
 
 ## Local development
 
@@ -35,6 +39,7 @@ npm run lint
 npm run build            # production build into dist/ (no spec data in it)
 npm run build:offline    # "Spec Search (offline).html": one file WITH the data embedded, internal use only
 npm run specs:workbook   # writes the master Excel from src/data/private/specTable.json
+npm run specs:templates  # writes the shared-folder files (change-sheet template, README, prompts) to src/data/private/templates/
 ```
 
 To try the Worker locally, add a `.dev.vars` file (git-ignored) with `SALES_PASSWORD=...` and `EDITOR_PASSWORD=...`, give the KV binding in a local copy of `wrangler.jsonc` an `"id"`, run `npm run build`, then `npx wrangler dev`.

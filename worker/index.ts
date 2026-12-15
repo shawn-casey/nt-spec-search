@@ -9,7 +9,8 @@
  *     SALES_PASSWORD   opens the site (Spec search, Machines)
  *     EDITOR_PASSWORD  also opens the Update data page (publish, roll back)
  *   Changing a password logs out everyone who used the old one.
- * - Every publish is kept as a version, so any update can be rolled back.
+ * - Every publish is kept as a version, so any update can be rolled back. Every publish and
+ *   rollback records who did it ("by", required).
  */
 
 interface Env {
@@ -27,6 +28,7 @@ interface VersionInfo {
   note: string;
   rows: number;
   machines: number;
+  by?: string; // who published or rolled back (versions from before this field have none)
 }
 
 const COOKIE = 'nt_spec';
@@ -34,6 +36,10 @@ const MAX_AGE: Record<Role, number> = { sales: 60 * 60 * 24 * 30, editor: 60 * 6
 const KEEP_VERSIONS = 30;
 const MAX_BODY = 20 * 1024 * 1024;
 const REQUIRED_COLS = ['m', 'l', 'i', 'v', 'd', 'p'];
+const MAX_BY = 100;
+
+/** "Updated by": required on every publish and rollback. */
+const byOf = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, MAX_BY) : '');
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -170,12 +176,14 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
     if (badPost(req)) return json({ error: 'bad request' }, 400);
     const len = Number(req.headers.get('content-length') ?? '0');
     if (len > MAX_BODY) return json({ error: 'too-large' }, 413);
-    let body: { base?: number | null; note?: string; data?: { cols: string[]; rows: string[][] } };
+    let body: { base?: number | null; note?: string; by?: string; data?: { cols: string[]; rows: string[][] } };
     try {
       body = await req.json();
     } catch {
       return json({ error: 'bad request' }, 400);
     }
+    const by = byOf(body.by);
+    if (!by) return json({ error: 'invalid', detail: 'Updated by is required.' }, 422);
     const problem = validateData(body.data);
     if (problem) return json({ error: 'invalid', detail: problem }, 422);
     const index = await readIndex(env);
@@ -190,6 +198,7 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
       note: String(body.note ?? '').slice(0, 500),
       rows: data.rows.length,
       machines: new Set(data.rows.map((r) => r[mi])).size,
+      by,
     };
     const text = JSON.stringify({ ...data, version: v, updated: info.at });
     await env.SPECS.put(`specs:v:${v}`, text);
@@ -203,18 +212,22 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   if (path === '/api/admin/rollback' && method === 'POST') {
     if (badPost(req)) return json({ error: 'bad request' }, 400);
     let target = 0;
+    let by = '';
     try {
-      target = Number(((await req.json()) as { v?: unknown }).v);
+      const b = (await req.json()) as { v?: unknown; by?: unknown };
+      target = Number(b.v);
+      by = byOf(b.by);
     } catch {
       return json({ error: 'bad request' }, 400);
     }
+    if (!by) return json({ error: 'invalid', detail: 'Updated by is required.' }, 422);
     const index = await readIndex(env);
     const from = index.find((x) => x.v === target);
     const old = from && (await env.SPECS.get(`specs:v:${target}`, 'text'));
     if (!from || !old) return json({ error: 'not-found' }, 404);
     const v = (index[0]?.v ?? 0) + 1;
     const parsed = JSON.parse(old) as Record<string, unknown>;
-    const info: VersionInfo = { ...from, v, at: new Date().toISOString(), note: `Rollback to version ${target}` };
+    const info: VersionInfo = { ...from, v, at: new Date().toISOString(), note: `Rollback to version ${target}`, by };
     const text = JSON.stringify({ ...parsed, version: v, updated: info.at });
     await env.SPECS.put(`specs:v:${v}`, text);
     await env.SPECS.put('specs:current', text);

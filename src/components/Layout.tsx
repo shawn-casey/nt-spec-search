@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import logo from '../assets/nt-logo.png';
 import { LEARNING_CENTER_URL } from '../data/specSite';
 import { setLang, t, useLang } from '../i18n';
-import { session } from '../lib/specData';
+import { logout, onSessionChange, session } from '../lib/specData';
 import SpecLogin from './SpecLogin';
 
 // The whole site sits behind the shared password (the Worker checks it again on every /api call).
@@ -30,19 +30,26 @@ function LangSwitch() {
 export default function Layout() {
   const { pathname } = useLocation();
   const [lock, setLock] = useState<Lock>(unlocked ? 'open' : 'checking');
+  const [loggedIn, setLoggedIn] = useState(false);
 
   useEffect(() => {
-    if (unlocked) return;
+    if (import.meta.env.VITE_SPECS_EMBED === '1') return;
     let live = true;
-    session().then((s) => {
-      if (!live) return;
-      // No API at all (npm run dev, a static preview): nothing to unlock; the pages say what they can.
-      const open = !s || s.role !== null;
-      if (open) unlocked = true;
-      setLock(open ? 'open' : 'locked');
-    });
+    const check = () =>
+      session().then((s) => {
+        if (!live) return;
+        setLoggedIn(!!s?.role);
+        if (unlocked) return;
+        // No API at all (npm run dev, a static preview): nothing to unlock; the pages say what they can.
+        const open = !s || s.role !== null;
+        if (open) unlocked = true;
+        setLock(open ? 'open' : 'locked');
+      });
+    void check();
+    const off = onSessionChange(() => void check());
     return () => {
       live = false;
+      off();
     };
   }, []);
 
@@ -69,6 +76,20 @@ export default function Layout() {
             <span className="brand-sub">{t('Spec Search', '仕様検索')}</span>
           </Link>
           <LangSwitch />
+          {loggedIn && (
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary head-logout"
+              onClick={async () => {
+                unlocked = false;
+                setLoggedIn(false);
+                setLock('locked');
+                await logout();
+              }}
+            >
+              {t('Log out', 'ログアウト')}
+            </button>
+          )}
         </div>
       </header>
       <div className="nav-stack">

@@ -245,7 +245,7 @@ function SourceFooter({ hits, note }: { hits: Hit[]; note: string }) {
   const otherValues = uniq(others.filter((x) => hasNum(x.value)).map((x) => tidy(x.value))).join(' / ');
   const extra = uniq(hits.flatMap((h) => h.rows.map((x) => x.xs))).map(parseOther).filter((x): x is NonNullable<typeof x> => !!x && x.doc !== o?.doc && x.doc !== r.doc);
   const xsDocs = uniq(extra.map((x) => `${x.doc}|${x.page}`)).map((k) => k.split('|'));
-  const checked = r.ver === 'cf' ? '' : r.ver === 'ed' ? t(`Edited by Nakamura-Tome staff${r.updated ? ` on ${r.updated}` : ''}; not re-checked against the manual`, `中村留社内で編集${r.updated ? `（${r.updated}）` : ''}。取説とは未照合です`) : docKind(r.doc) === 'catalog' ? t('Value checked against the catalog page', 'カタログのページと照合済み') : t('Value checked against the manual page', '取説のページと照合済み');
+  const checked = r.ver === 'cf' ? '' : r.ver === 'ed' ? t(`Edited by Nakamura-Tome staff${r.updated ? ` on ${r.updated}` : ''}; not re-checked against the manual`, `中村留社内で編集${r.updated ? `（${r.updated}）` : ''}。取説とは未照合です`) : r.updated && r.note ? t(`Added by Nakamura-Tome staff on ${r.updated}; the value was found on the manual page (PDF check)`, `中村留社内で追加（${r.updated}）。取説PDFの該当ページで値を確認済み`) : docKind(r.doc) === 'catalog' ? t('Value checked against the catalog page', 'カタログのページと照合済み') : t('Value checked against the manual page', '取説のページと照合済み');
   return (
     <footer className="spec-src">
       <p>

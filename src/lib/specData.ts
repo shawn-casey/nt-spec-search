@@ -24,6 +24,14 @@ export const specsChanged = () => {
   generation++;
 };
 
+/** Login and logout tell the page header (its Log out button) and the Update page. */
+const sessionListeners = new Set<() => void>();
+export function onSessionChange(f: () => void): () => void {
+  sessionListeners.add(f);
+  return () => sessionListeners.delete(f);
+}
+const sessionChanged = () => sessionListeners.forEach((f) => f());
+
 const HEADERS = { 'content-type': 'application/json', 'x-requested-with': 'nt-learning-center' };
 const EMBED = import.meta.env.VITE_SPECS_EMBED === '1';
 
@@ -76,14 +84,19 @@ export async function login(password: string): Promise<Role | 'wrong' | 'not-con
     if (res.status === 401) return 'wrong';
     if (res.status === 503) return 'not-configured';
     if (!res.ok || !(await isJson(res))) return 'error';
-    return ((await res.json()) as { role: Role }).role;
+    const role = ((await res.json()) as { role: Role }).role;
+    sessionChanged();
+    return role;
   } catch {
     return 'error';
   }
 }
 
+/** Log out, forget the loaded table, and tell the page header and the Update page. */
 export async function logout(): Promise<void> {
   await fetch('/api/logout', { method: 'POST', headers: HEADERS, body: '{}', credentials: 'same-origin' }).catch(() => {});
+  specsChanged();
+  sessionChanged();
 }
 
 export interface VersionInfo {
@@ -92,6 +105,7 @@ export interface VersionInfo {
   note: string;
   rows: number;
   machines: number;
+  by?: string; // who published (older versions have none)
 }
 
 export async function versions(): Promise<VersionInfo[]> {
@@ -100,18 +114,35 @@ export async function versions(): Promise<VersionInfo[]> {
   return ((await res.json()) as { versions: VersionInfo[] }).versions;
 }
 
-export async function publish(base: number, note: string, data: SpecData): Promise<{ ok: true; version: VersionInfo } | { ok: false; error: string }> {
+export async function publish(base: number, note: string, data: SpecData, by: string): Promise<{ ok: true; version: VersionInfo } | { ok: false; error: string }> {
   const res = await fetch('/api/admin/publish', {
     method: 'POST',
     headers: HEADERS,
     credentials: 'same-origin',
-    body: JSON.stringify({ base, note, data }),
+    body: JSON.stringify({ base, note, by, data }),
   });
   const body = (await res.json().catch(() => ({}))) as { version?: VersionInfo; error?: string; detail?: string };
   return res.ok && body.version ? { ok: true, version: body.version } : { ok: false, error: [body.error, body.detail].filter(Boolean).join(': ') || `HTTP ${res.status}` };
 }
 
-export async function rollback(v: number): Promise<boolean> {
-  const res = await fetch('/api/admin/rollback', { method: 'POST', headers: HEADERS, credentials: 'same-origin', body: JSON.stringify({ v }) });
+export async function rollback(v: number, by: string): Promise<boolean> {
+  const res = await fetch('/api/admin/rollback', { method: 'POST', headers: HEADERS, credentials: 'same-origin', body: JSON.stringify({ v, by }) });
   return res.ok;
+}
+
+/** The editor's name for "Updated by", remembered in this browser. */
+const BY_KEY = 'ntss.updatedBy';
+export function rememberedName(): string {
+  try {
+    return window.localStorage.getItem(BY_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+export function rememberName(name: string) {
+  try {
+    window.localStorage.setItem(BY_KEY, name.trim());
+  } catch {
+    /* storage blocked */
+  }
 }
