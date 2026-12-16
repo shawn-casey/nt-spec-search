@@ -52,7 +52,15 @@ export const STATUS_CODES: Record<string, { en: string; ja: string }> = {
   br: { en: 'From the sales catalog', ja: 'カタログから' },
   cf: { en: 'English and Japanese manuals disagree', ja: '英語版と日本語版で値が異なる' },
   ed: { en: 'Edited by staff (not re-checked against a manual)', ja: '社内で編集（取説とは未照合）' },
+  cat: {
+    en: 'From the General Catalog, the Options Guide or a published spec page (machine layout, options, catalog figures; not a manual)',
+    ja: '総合カタログ・オプション説明書・公開されている仕様ページより（機械構成・オプション・カタログ値。取説ではない）',
+  },
+  dv: { en: 'Derived from the manual rows cited (see Remarks)', ja: '記載の取説の行から算出（備考参照）' },
 };
+
+/** Statuses of generated rows (scripts/make-config-rows.mjs): rows uploaded with them are not staff edits. */
+export const GENERATED_STATUS = new Set(['cat', 'dv']);
 
 /** Check note for a row added from a change sheet whose value was found on the cited PDF page. */
 export const pdfCheckedNote = (date: string, doc: string, page: string) =>
@@ -207,9 +215,12 @@ export function diff(before: Rec[], after: Rec[]): Diff {
  * - New rows get IDs.
  * - A row whose content changed, and whose check status the editor did not change, becomes "ed"
  *   (edited, not re-checked) with today's date; its counterpart loses "same value in both".
+ *   Generated rows (status cat or dv, written by scripts/make-config-rows.mjs) keep their status when they are
+ *   new, and in a whole-table upload (trustGenerated): a master with new or regenerated configuration rows is not
+ *   an edit by staff. A change sheet that changes a generated row makes it "ed" like any other.
  * - "Other manual" text is rebuilt from each row's Pair ID.
  */
-export function compile(prev: SpecData, recs: Rec[], today = new Date().toISOString().slice(0, 10)): SpecData {
+export function compile(prev: SpecData, recs: Rec[], today = new Date().toISOString().slice(0, 10), opts: { trustGenerated?: boolean } = {}): SpecData {
   const before = ensureIds(toRecords(prev));
   const old = new Map(before.map((r) => [r.id, r]));
   let next = Math.max(0, ...before.map((r) => idNum(r.id)), ...recs.map((r) => idNum(r.id ?? ''))) + 1;
@@ -220,7 +231,8 @@ export function compile(prev: SpecData, recs: Rec[], today = new Date().toISOStr
   for (const r of out) {
     const b = old.get(r.id);
     const contentChanged = !b || CONTENT.some((k) => (b[k] ?? '') !== (r[k] ?? ''));
-    if (contentChanged && (!b || (b.s ?? '') === (r.s ?? ''))) {
+    const generated = GENERATED_STATUS.has(r.s ?? '') && (!b || opts.trustGenerated);
+    if (contentChanged && !generated && (!b || (b.s ?? '') === (r.s ?? ''))) {
       r.s = 'ed';
       r.upd = today;
       r.n = '';

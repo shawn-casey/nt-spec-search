@@ -10,7 +10,8 @@
     "lint": "oxlint",
     "build:offline": "VITE_SPECS_EMBED=1 vite build --config vite.offline.config.ts && cp dist-offline/index.html \"Spec Search (offline).html\"",
     "specs:workbook": "node --experimental-strip-types scripts/make-spec-workbook.mjs",
-    "specs:templates": "node --experimental-strip-types scripts/make-change-template.mjs"
+    "specs:templates": "node --experimental-strip-types scripts/make-change-template.mjs",
+    "specs:config": "node --experimental-strip-types scripts/make-config-rows.mjs"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.0",

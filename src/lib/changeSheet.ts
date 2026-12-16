@@ -316,7 +316,7 @@ export function applyChanges(current: SpecData, rows: ChangeRow[], opts: { today
         continue;
       }
       const kind = docKind(f.d);
-      if (kind !== 'catalog' && (f.l === 'en' || f.l === 'ja') && kind !== f.l)
+      if ((kind === 'en' || kind === 'ja') && (f.l === 'en' || f.l === 'ja') && kind !== f.l)
         P(c.row, `Document ${f.d} is ${kind === 'ja' ? 'a Japanese' : 'an English'} manual, but Language is ${f.l}.`, `資料番号 ${f.d} は${kind === 'ja' ? '日本語' : '英語'}版の取説ですが、言語が ${f.l} です。`);
       const rec: Rec = {};
       for (const k of FIELDS) rec[k] = k === 'd' || k === 'l' ? (f[k] ?? '') : tidyCell(f[k] ?? '');

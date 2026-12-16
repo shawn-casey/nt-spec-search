@@ -81,3 +81,12 @@ describe('PDF check of a row', () => {
     expect(checkRow(row('Max. bar size', '42', '1-2'), undefined).mark).toBe('none');
   });
 });
+
+describe('documents with no PDF check', () => {
+  it('marks catalog, Options Guide and web rows "no PDF", even with a PDF of that name attached', async () => {
+    const { checkRow } = await import('./pdfCheck');
+    const pdf = { file: 'E0701.pdf', doc: 'E0701', pages: [{ n: 1, label: '', items: ['Turret 2'] }] };
+    expect(checkRow({ i: 'Number of turrets', v: '2 turrets', d: 'E0701', p: '1' }, pdf).mark).toBe('none');
+    expect(checkRow({ i: 'Tailstock', v: 'None', d: 'Options-Guide-Ver.4.0', p: 'Tailstock' }, undefined).why.en).toMatch(/No PDF check/);
+  });
+});

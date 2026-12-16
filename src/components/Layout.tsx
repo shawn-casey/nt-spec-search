@@ -105,9 +105,6 @@ export default function Layout() {
           <div className="wrap nav-inner">
             <div className="nav-group">{nav.map(tab)}</div>
             <div className="nav-group nav-editor" role="group" aria-label={t('For editors', '編集担当向け')}>
-              <span className="nav-editor-label" aria-hidden="true">
-                {t('Editors', '編集担当')}
-              </span>
               {editorNav.map(tab)}
             </div>
           </div>

@@ -14,6 +14,10 @@
  * (pdfLoad.ts in the browser, the legacy build in Node scripts), so this file stays light.
  */
 import { keyText } from './changeSheet.ts';
+import { docKind } from './specSearch.ts';
+
+/** Documents the check never reads: the General Catalog E0701, the Options Guide and web pages (machine configuration rows). */
+export const noPdfDoc = (doc: string) => doc === 'E0701' || docKind(doc) === 'guide' || docKind(doc) === 'web';
 
 export interface PdfPage {
   n: number; // 1-based page index in the file
@@ -180,6 +184,8 @@ function lookOn(page: PdfPage, r: { i: string; o?: string; v: string }, figs: st
 const W = (en: string, ja: string) => ({ en, ja });
 
 export function checkRow(r: { i: string; o?: string; v: string; d: string; p: string }, pdf: PdfDoc | undefined): PdfCheck {
+  if (noPdfDoc(r.d))
+    return { mark: 'none', solid: false, missing: [], itemFound: false, why: W(`No PDF check for ${r.d} (the General Catalog, the Options Guide or a web page).`, `${r.d}（総合カタログ・オプション説明書・ウェブページ）はPDF照合の対象外です。`) };
   if (!pdf) return { mark: 'none', solid: false, missing: [], itemFound: false, why: W('No PDF attached for this document.', 'この資料のPDFは添付されていません。') };
   const figs = metricFigures(r.v);
   const { pages, how } = findPages(pdf, r.p);

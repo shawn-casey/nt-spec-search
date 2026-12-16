@@ -7,13 +7,13 @@ import { downloadMachineRows } from '../lib/excelFiles';
 import { fetchSpecs } from '../lib/specData';
 import { docKind } from '../lib/specSearch';
 import { MachineTable, WithEngine, type Engine } from './SpecSearch';
+import { docLabel } from './specSources';
 
 type Lang = 'en' | 'ja';
 
-const docName = (doc: string) => {
-  const k = docKind(doc);
-  return k === 'catalog' ? t('Catalog', 'カタログ') : k === 'ja' ? t('Japanese manual', '日本語版取説') : t('English manual', '英語版取説');
-};
+const docName = (doc: string) => docLabel(doc);
+/** The document's number as the list shows it ("Options-Guide-Ver.4.0" is "Ver.4.0"). */
+const docNo = (doc: string) => (docKind(doc) === 'guide' ? 'Ver.4.0' : doc);
 const machinePath = (name: string) => `/machines/${encodeURIComponent(name)}`;
 
 function MachineList({ e }: { e: Engine }) {
@@ -28,15 +28,17 @@ function MachineList({ e }: { e: Engine }) {
     }
     return by;
   }, [e]);
-  const mapped = new Set(Object.values(e.data.site));
-  const noTable = MODELS.filter((m) => !mapped.has(m.id)).map((m) => m.name.replace(/³/g, '3'));
+  const withManual = e.index.models.filter((m) => e.index.hasManual(m));
+  const plain = (s: string) => s.replace(/³/g, '3');
+  const tableOf = Object.fromEntries(Object.entries(e.data.site).map(([n, id]) => [id, n]));
+  const noTable = MODELS.filter((m) => !withManual.includes(tableOf[m.id] ?? plain(m.name))).map((m) => plain(m.name));
 
   return (
     <>
       <p className="lead machines-lead">
         {t(
-          `${e.index.models.length} machines have a manual spec table here. Open one to see all its specs.`,
-          `${e.index.models.length} 機種の取説の仕様表を収録しています。機種を開くと全仕様を表示します。`,
+          `${withManual.length} machines have a manual spec table here; every machine also has its configuration (turrets, axes, tailstock, parts catchers) from the catalog and the Options Guide. Open one to see all its specs.`,
+          `${withManual.length} 機種の取説の仕様表を収録しています。全機種に、カタログとオプション説明書による機械構成（タレット、軸、テールストック、パーツキャッチャ）もあります。機種を開くと全仕様を表示します。`,
         )}
       </p>
       <ul className="machine-list">
@@ -52,7 +54,7 @@ function MachineList({ e }: { e: Engine }) {
                 <span className="machine-docs">
                   {m?.docs.map((d) => (
                     <span key={d} className="machine-doc-line">
-                      <span className="machine-doc-kind">{docName(d)}</span> <span className="machine-doc">{d}</span>
+                      <span className="machine-doc-kind">{docName(d)}</span> <span className="machine-doc">{docNo(d)}</span>
                     </span>
                   ))}
                 </span>
@@ -63,7 +65,7 @@ function MachineList({ e }: { e: Engine }) {
       </ul>
       {noTable.length > 0 && (
         <p className="small muted machine-missing">
-          {t(`No manual spec table here yet: ${noTable.join(', ')}.`, `取説の仕様表が未収録の機種：${noTable.join('、')}。`)}
+          {t(`No manual spec table here yet (configuration and catalog figures only): ${noTable.join(', ')}.`, `取説の仕様表が未収録の機種（機械構成とカタログ値のみ）：${noTable.join('、')}。`)}
         </p>
       )}
     </>

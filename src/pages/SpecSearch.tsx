@@ -5,12 +5,13 @@ import { learningCenterPage } from '../data/specSite';
 import { SPECS } from '../data/specs';
 import { t } from '../i18n';
 import {
-  decode, docKind, makeAsk, makeDetector, SpecIndex, stripModel,
+  decode, docKind, isCfgRow, isGenerated, makeAsk, makeDetector, SpecIndex, stripModel,
   type Answer, type AskOptions, type ColumnLabels, type Concept, type CrossEntry, type Hit, type SpecData, type SpecRow, type Variant,
 } from '../lib/specSearch';
 import { fetchSpecs, specsGeneration } from '../lib/specData';
 import { mark } from '../lib/storage';
 import SpecLogin from '../components/SpecLogin';
+import { docLabel, docShort, pageCell, pageRef, srcShort } from './specSources';
 import { commonRemark, figures, footnoteMarks, formatValue, imperialMismatch, labelCase, optionLines, questionLang, sameFigures, shownLabels, tidy, type Line, type Seg } from './specFormat';
 
 // ---------------------------------------------------------------------------
@@ -73,14 +74,6 @@ const parseOther = (o: string) => {
 /** "NTY³-100V" is written "NTY3-100V" in running text, as reps type it. */
 const plainName = (s: string) => s.replace(/³/g, '3');
 
-/** What a document is, from its number: never "English manual E0002". */
-const docLabel = (doc: string) => {
-  const k = docKind(doc);
-  return k === 'catalog' ? t('Catalog', 'カタログ') : k === 'ja' ? t('Japanese manual', '日本語版取説') : t('English manual', '英語版取説');
-};
-const docShort = (doc: string) => (docKind(doc) === 'catalog' ? t('catalog', 'カタログ') : t('manual', '取説'));
-const pageRef = (doc: string, page: string) => t(`${doc}, page ${page}`, `${doc}、${page}ページ`);
-
 /** Edition labels as a reader says them; internal labels are hidden or mapped. */
 function editionLabel(e: string): string {
   if (!e) return '';
@@ -92,6 +85,16 @@ function editionLabel(e: string): string {
     // it says only "MATA-BEI", so it is shown as what the manual really covers.
     'sub spindle (MATA-BEI) spec': ['Standard and MATA-BEI sub spindle versions', '又兵衛なし・又兵衛付き 両仕様'],
     'standard / Y-axis spec': ['Standard / Y-axis spec', '標準／Y軸仕様'],
+    // the specs of the machine configuration rows
+    Standard: ['Standard', '標準'],
+    'Tailstock spec': ['Tailstock spec', 'テールストック仕様'],
+    'Sub spindle (op.)': ['Sub spindle (op.)', '又兵衛（op.）'],
+    Milling: ['Milling', 'ミーリング仕様'],
+    'Milling + upper Y': ['Milling + upper Y', '上タレットY軸付きミーリング仕様'],
+    'Turning only': ['Turning only', '旋削専用仕様'],
+    'JX-250S (1 lower turret)': ['JX-250S (1 lower turret)', 'JX-250S（下タレット1台）'],
+    'JX-250W (2 lower turrets)': ['JX-250W (2 lower turrets)', 'JX-250W（下タレット2台）'],
+    'R-spindle spec': ['R-spindle spec', 'R側主軸仕様'],
   };
   if (known[e]) return t(known[e][0], known[e][1]);
   const m = /^(.*) spec$/.exec(e);
@@ -172,7 +175,7 @@ function Values({ rows }: { rows: SpecRow[] }) {
 
 /** Where the row comes from when it is not in the question's language. */
 function langNote(r: SpecRow, machineHasOther: boolean) {
-  if (docKind(r.doc) === 'catalog') return t('Only the catalog is available for this machine (not a manual).', 'この機種はカタログのみ収録しています（取説ではありません）。');
+  if (isGenerated(r) || docKind(r.doc) === 'catalog') return t('From the catalog or the Options Guide, not a manual.', 'カタログまたはオプション説明書より（取説ではありません）。');
   if (!machineHasOther)
     return r.lang === 'en'
       ? t('Only the English manual is available for this machine.', 'この機種は英語版の取説のみ収録しています。')
@@ -222,13 +225,14 @@ function CopyButton({ text }: { text: string }) {
 function copyLine(main: Hit[]): string {
   const r = main[0].rows[0];
   const ed = editionLabel(r.edition);
-  const name = `${plainName(r.model)}${ed && docKind(r.doc) !== 'catalog' ? ` (${ed})` : ''}`;
+  const name = `${plainName(r.model)}${ed && (docKind(r.doc) !== 'catalog' || isGenerated(r)) ? ` (${ed})` : ''}`;
   const body =
     main.length === 1
       ? `${itemName(r)}${t(': ', '：')}${hitText(main[0])}`
       : main.map((h) => `${itemName(h.rows[0])}${t(': ', '：')}${hitText(h)}`).join(t('; ', '／'));
   const pages = uniq(main.map((h) => h.rows[0].page)).join(', ');
-  return plainText(t(`${name} ${body} (${docShort(r.doc)} ${r.doc} p.${pages})`, `${name} ${body}（${docShort(r.doc)} ${r.doc} p.${pages}）`));
+  const src = docKind(r.doc) === 'guide' || docKind(r.doc) === 'web' ? `${docLabel(r.doc)} ${pageRef(r.doc, r.page)}` : `${docShort(r.doc)} ${r.doc} p.${pages}`;
+  return plainText(t(`${name} ${body} (${src})`, `${name} ${body}（${src}）`));
 }
 
 function SourceFooter({ hits, note }: { hits: Hit[]; note: string }) {
@@ -245,11 +249,22 @@ function SourceFooter({ hits, note }: { hits: Hit[]; note: string }) {
   const otherValues = uniq(others.filter((x) => hasNum(x.value)).map((x) => tidy(x.value))).join(' / ');
   const extra = uniq(hits.flatMap((h) => h.rows.map((x) => x.xs))).map(parseOther).filter((x): x is NonNullable<typeof x> => !!x && x.doc !== o?.doc && x.doc !== r.doc);
   const xsDocs = uniq(extra.map((x) => `${x.doc}|${x.page}`)).map((k) => k.split('|'));
-  const checked = r.ver === 'cf' ? '' : r.ver === 'ed' ? t(`Edited by Nakamura-Tome staff${r.updated ? ` on ${r.updated}` : ''}; not re-checked against the manual`, `中村留社内で編集${r.updated ? `（${r.updated}）` : ''}。取説とは未照合です`) : r.updated && r.note ? t(`Added by Nakamura-Tome staff on ${r.updated}; the value was found on the manual page (PDF check)`, `中村留社内で追加（${r.updated}）。取説PDFの該当ページで値を確認済み`) : docKind(r.doc) === 'catalog' ? t('Value checked against the catalog page', 'カタログのページと照合済み') : t('Value checked against the manual page', '取説のページと照合済み');
+  const kind = docKind(r.doc);
+  const generated =
+    r.ver === 'dv'
+      ? t('Worked out from the manual rows on these pages (see the note)', 'これらのページの取説の行から算出（備考を参照）')
+      : r.ver === 'cat'
+        ? kind === 'guide'
+          ? t('From the Options Guide (not a manual)', 'オプション説明書より（取説ではありません）')
+          : kind === 'web'
+            ? t('From a published spec page: maker, distributor or launch report (not a manual)', '公開されている仕様ページ（メーカー・販売店・発表記事）より（取説ではありません）')
+            : t('From the catalog page (not a manual)', 'カタログのページより（取説ではありません）')
+        : '';
+  const checked = generated ? generated : r.ver === 'cf' ? '' : r.ver === 'ed' ? t(`Edited by Nakamura-Tome staff${r.updated ? ` on ${r.updated}` : ''}; not re-checked against the manual`, `中村留社内で編集${r.updated ? `（${r.updated}）` : ''}。取説とは未照合です`) : r.updated && r.note ? t(`Added by Nakamura-Tome staff on ${r.updated}; the value was found on the manual page (PDF check)`, `中村留社内で追加（${r.updated}）。取説PDFの該当ページで値を確認済み`) : docKind(r.doc) === 'catalog' ? t('Value checked against the catalog page', 'カタログのページと照合済み') : t('Value checked against the manual page', '取説のページと照合済み');
   return (
     <footer className="spec-src">
       <p>
-        {docLabel(r.doc)} {t(`${r.doc}, page ${pages.join(', ')}`, `${r.doc}、${pages.join('、')}ページ`)}
+        {docLabel(r.doc)} {kind === 'guide' || kind === 'web' ? pageRef(r.doc, r.page) : t(`${r.doc}, page ${pages.join(', ')}`, `${r.doc}、${pages.join('、')}ページ`)}
         {checked && (
           <>
             {' · '}
@@ -257,7 +272,7 @@ function SourceFooter({ hits, note }: { hits: Hit[]; note: string }) {
           </>
         )}
       </p>
-      {o && (
+      {o && !generated && (
         <p>
           {t(`Also in the ${docKind(o.doc) === 'ja' ? 'Japanese manual' : docKind(o.doc) === 'catalog' ? 'catalog' : 'English manual'}: `, `${docLabel(o.doc)}にも記載：`)}
           {pageRef(o.doc, o.page)}
@@ -270,7 +285,7 @@ function SourceFooter({ hits, note }: { hits: Hit[]; note: string }) {
           {xsDocs.map(([d, p]) => `${docLabel(d)} ${pageRef(d, p)}`).join(t('; ', '／'))}
         </p>
       )}
-      {differs && !conflict && otherValues && (
+      {differs && !conflict && otherValues && !generated && (
         <p className="spec-langnote">{t('The other manual gives a different figure here. Check both pages before quoting.', 'もう一方の取説では値が異なります。引用前に両方のページをご確認ください。')}</p>
       )}
       {note && <p className="spec-langnote">{note}</p>}
@@ -301,9 +316,14 @@ function AnswerCard({ a, siteId, note }: { a: Answer; siteId?: string; note: str
         ) : (
           <span>{r.model}</span>
         )}
-        {ed && docKind(r.doc) !== 'catalog' && <span className="spec-edition">{ed}</span>}
+        {ed && (docKind(r.doc) !== 'catalog' || isGenerated(r)) && <span className="spec-edition">{ed}</span>}
         <CopyButton text={copyLine(main)} />
       </p>
+      {a.notes?.map((n) => (
+        <p key={n.en} className="spec-note spec-note-warn" role="note">
+          {t(n.en, n.ja)}
+        </p>
+      ))}
       {single ? (
         <h2 className="spec-item">
           {r.group && (
@@ -428,9 +448,7 @@ function Variants({ variants }: { variants: Variant[] }) {
                 </span>
               ))}
             </span>
-            <span className="spec-variant-pg">
-              {v.hits[0].rows[0].doc} p.{v.hits[0].rows[0].page}
-            </span>
+            <span className="spec-variant-pg">{srcShort(v.hits[0].rows[0].doc, v.hits[0].rows[0].page)}</span>
           </li>
         ))}
       </ul>
@@ -465,9 +483,7 @@ function AlsoRow({ hit }: { hit: Hit }) {
           </span>
         )}
       </div>
-      <span className="spec-also-pg">
-        <span>{r.doc}</span> <span className="spec-nowrap">p.{r.page}</span>
-      </span>
+      <span className="spec-also-pg">{srcShort(r.doc, r.page)}</span>
     </li>
   );
 }
@@ -521,7 +537,7 @@ function NotSure({ a, choose }: { a: Answer; choose: (h: Hit) => void }) {
                 ))}
               </span>
               <span className="spec-choice-pg">
-                <span>{h.rows[0].doc}</span> <span className="spec-nowrap">p.{h.rows[0].page}</span>
+                <span>{srcShort(h.rows[0].doc, h.rows[0].page)}</span>
                 {also.map((x) => (
                   <span key={x} className="spec-choice-also">
                     {t(`also ${x}`, `${x} にも同じ値`)}
@@ -560,9 +576,7 @@ function CrossList({ a, link }: { a: Answer; link: (c: CrossEntry) => string }) 
             </span>
           ))}
         </td>
-        <td className="spec-cross-pg">
-          {r.doc} p.{r.page}
-        </td>
+        <td className="spec-cross-pg">{srcShort(r.doc, r.page)}</td>
       </tr>
     );
   };
@@ -641,7 +655,7 @@ function toBlocks(rows: SpecRow[]): Block[] {
         item,
         label,
         cells,
-        page: (cells[0] ?? part[0]).page,
+        page: pageCell(cells[0] ?? part[0]),
         conflict: cells.map(conflictText).find(Boolean) ?? '',
         text: [group, item, label, ...cells.map((c) => textOf(segsOf(c)))].join(' ').normalize('NFKC').toLowerCase(),
       });
@@ -652,14 +666,25 @@ function toBlocks(rows: SpecRow[]): Block[] {
   return out;
 }
 
+/** A document as the table header names it: "English manual 4800679EBI", "Options Guide Ver.4.0", "nakamura-tome.com". */
+const srcName = (d: string) => (docKind(d) === 'guide' ? t('Options Guide Ver.4.0', 'オプション説明書 Ver.4.0') : docKind(d) === 'web' ? d : `${docLabel(d)} ${d}`);
+
 export function MachineTable({ e, model, lang }: { e: Engine; model: string; lang: Lang }) {
   const all = e.data.rows.filter((r) => r.model === model);
-  const langs = [...new Set(all.map((r) => r.lang))];
+  // the manual's (or catalog's) rows by edition; the machine configuration rows of every spec follow them
+  const base = all.filter((r) => !isCfgRow(r));
+  const cfg = all.filter(isCfgRow);
+  const langs = [...new Set((base.length ? base : all).map((r) => r.lang))];
   const [show, setShow] = useState<Lang>(langs.includes(lang) ? lang : langs[0]);
-  const editions = [...new Set(all.map((r) => r.edition))];
+  const editions = base.length ? [...new Set(base.map((r) => r.edition))] : [''];
   const [ed, setEd] = useState(editions[0]);
   const [filter, setFilter] = useState('');
-  const rows = all.filter((r) => r.lang === show && r.edition === ed);
+  const cfgSpecs = new Set(cfg.map((r) => r.edition).filter(Boolean)).size > 1;
+  const hasManual = all.some((r) => !isGenerated(r));
+  const rows = [
+    ...base.filter((r) => r.lang === show && r.edition === ed),
+    ...cfg.filter((r) => r.lang === show).map((r) => (cfgSpecs && r.edition ? { ...r, group: `${r.group} · ${editionLabel(r.edition)}` } : r)),
+  ];
   const docs = [...new Set(rows.map((r) => r.doc))];
   const blocks = toBlocks(rows);
   const f = filter.trim().normalize('NFKC').toLowerCase();
@@ -682,14 +707,14 @@ export function MachineTable({ e, model, lang }: { e: Engine; model: string; lan
     return () => window.removeEventListener('resize', set);
   }, []);
 
-  const source = docs.map((d) => `${docLabel(d)} ${d}`).join(t(', ', '、'));
+  const source = docs.map(srcName).join(t(', ', '、'));
   return (
     <section className="spec-all" ref={ref}>
       <div className="spec-all-head">
         <h2>{t(`All specs: ${model}`, `${model} の全仕様`)}</h2>
         <p className="spec-all-meta">
           {t(`${rows.length} values from ${source}`, `${source} より ${rows.length} 項目`)}
-          {langs.length === 1 && rows[0] && <> · {langNote(rows[0], false)}</>}
+          {langs.length === 1 && base[0] && <> · {langNote(base[0], false)}</>}
         </p>
       </div>
       <div className="spec-all-tools">
@@ -706,7 +731,7 @@ export function MachineTable({ e, model, lang }: { e: Engine; model: string; lan
           <div className="seg" role="group" aria-label={t('Manual language', '取説の言語')}>
             {(['ja', 'en'] as const).map((l) => (
               <button key={l} type="button" aria-pressed={l === show} onClick={() => setShow(l)}>
-                {l === 'ja' ? t('Japanese manual', '日本語版取説') : t('English manual', '英語版取説')}
+                {hasManual ? (l === 'ja' ? t('Japanese manual', '日本語版取説') : t('English manual', '英語版取説')) : l === 'ja' ? t('Japanese', '日本語') : t('English', '英語')}
               </button>
             ))}
           </div>
@@ -769,8 +794,8 @@ export function MachineTable({ e, model, lang }: { e: Engine; model: string; lan
 
 const EXAMPLES = () =>
   t(
-    ['What bar size can the WY-150V do?', 'SC-100 machine weight', 'NTRX-300 Y axis travel', 'which machines take 80 mm bar?'],
-    ['WY-150Vの棒材作業能力は？', 'SC-100の機械質量', 'NTRX-300のY軸ストローク', '80mmのバーが通る機種は？'],
+    ['What bar size can the WY-150V do?', 'SC-100 machine weight', 'How many turrets does the WY-150V have?', 'which machines take 80 mm bar?'],
+    ['WY-150Vの棒材作業能力は？', 'SC-100の機械質量', 'WY-150Vのタレットは何個？', '80mmのバーが通る機種は？'],
   );
 
 function MachinePicker({ e, q, run }: { e: Engine; q: string; run: (s: string) => void }) {
@@ -870,7 +895,10 @@ export default function SpecSearch() {
         </button>
       </form>
       <p className="small muted spec-covers">
-        {t('Covers the spec tables in the customer manuals only.', '検索の対象は、お客様向け取扱説明書の仕様表のみです。')}
+        {t(
+          'Covers the spec tables in the customer manuals, and the machine layouts and options in the General Catalog and the Options Guide.',
+          '検索の対象は、お客様向け取扱説明書の仕様表と、総合カタログ・オプション説明書の機械構成とオプションです。',
+        )}
       </p>
       {!q && (
         <div className="spec-examples">
@@ -977,8 +1005,8 @@ export default function SpecSearch() {
 
       <p className="small muted spec-foot">
         {t(
-          `Source: the machine specification tables of 46 customer manuals (English and Japanese) and the SC-200IIL catalog, extracted ${e?.data.built ?? ''} and checked value by value against the pages. Where the English and Japanese manuals disagree, both values are shown. Not yet covered: AS-200, SC-200II, SC-300IIL, NTY3-100V and newer machines without a manual here, NC specifications and option lists.`,
-          `出典：お客様向け取扱説明書46冊（日本語版・英語版）の機械仕様表と SC-200IIL カタログ。${e?.data.built ?? ''} に抽出し、ページと1件ずつ照合しています。日本語版と英語版で値が異なる箇所は両方を表示します。未収録：AS-200、SC-200II、SC-300IIL、NTY3-100V など取説が手元にない機種、NC仕様、オプション一覧。`,
+          `Source: the machine specification tables of 46 customer manuals (English and Japanese) and the SC-200IIL catalog, extracted ${e?.data.built ?? ''} and checked value by value against the pages. Where the English and Japanese manuals disagree, both values are shown. Machine configuration (turrets, their sides and axes, spindles, channels, tailstock, parts catchers) comes from the General Catalog E0701, the Options Guide Ver.4.0 and the product pages, each cited with its page; machines without a manual here (AS-200, SC-200II, SC-300IIL, NTY3-100V and newer ones) have only these and their catalog figures. Not covered: NC specifications and full option lists.`,
+          `出典：お客様向け取扱説明書46冊（日本語版・英語版）の機械仕様表と SC-200IIL カタログ。${e?.data.built ?? ''} に抽出し、ページと1件ずつ照合しています。日本語版と英語版で値が異なる箇所は両方を表示します。機械構成（タレットの数・左右・軸、主軸、系統、テールストック、パーツキャッチャ）は総合カタログ E0701、オプション説明書 Ver.4.0、製品ページより、それぞれページ付きで記載しています。取説が手元にない機種（AS-200、SC-200II、SC-300IIL、NTY3-100V、新機種など）は、これらとカタログ値のみです。未収録：NC仕様、オプションの全一覧。`,
         )}
       </p>
       {e && (
@@ -993,7 +1021,7 @@ export default function SpecSearch() {
 }
 
 function NoTable({ name }: { name: string }) {
-  const m = MODELS.find((x) => x.name === name);
+  const m = MODELS.find((x) => plainName(x.name) === plainName(name));
   const s = m ? SPECS[m.id] : undefined;
   const n = plainName(name);
   return (
@@ -1010,6 +1038,12 @@ function NoTable({ name }: { name: string }) {
           )}
         </p>
       )}
+      <p className="small">
+        {t(
+          `Its machine configuration is here: ask, for example, “${n} how many turrets”, “${n} tailstock?” or “${n} parts catcher”. Its configuration rows are below.`,
+          `機械構成は調べられます。例：「${n}のタレットは何個」「${n}にテールストックはある？」「${n}のパーツキャッチャ」。下に機械構成の行を表示しています。`,
+        )}
+      </p>
       {m && (
         <p className="small">
           <a className="text-link" href={learningCenterPage(m.id)} target="_blank" rel="noreferrer">
@@ -1027,8 +1061,8 @@ function ScopeNote() {
   return (
     <p className="small spec-scope">
       {t(
-        'This search covers only the spec tables in the customer manuals. If it isn’t here, check the internal spec sheets or ask the engineering/technical team.',
-        'この検索の対象は、お客様向け取扱説明書の仕様表のみです。ここにない場合は、社内仕様書をご確認いただくか、技術部門にお問い合わせください。',
+        'This search covers the spec tables in the customer manuals, and the machine layouts and options in the General Catalog and the Options Guide. If it isn’t here, check the internal spec sheets or ask the engineering/technical team.',
+        'この検索の対象は、お客様向け取扱説明書の仕様表と、総合カタログ・オプション説明書の機械構成とオプションです。ここにない場合は、社内仕様書をご確認いただくか、技術部門にお問い合わせください。',
       )}
     </p>
   );

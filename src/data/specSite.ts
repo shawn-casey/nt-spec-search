@@ -27,4 +27,15 @@ export const SPEC_SITE: Record<string, string> = {
   'JX-250': 'jx-250',
   'MX-100': 'mx-100',
   'NTRX-300': 'ntrx-300',
+  // machines with machine-configuration rows and catalog figures only (no manual spec table yet)
+  'AS-200': 'as-200',
+  'SC-200II': 'sc-200-2',
+  'SC-300IIL': 'sc-300-2l',
+  'WT-100V': 'wt-100v',
+  'NTJ-100': 'ntj-100',
+  'NTY3-100V': 'nty3-100v',
+  'NTY3-250': 'nty3-250',
+  'JX-50': 'jx-50',
+  'RX-50': 'rx-50',
+  'NTRX-300L': 'ntrx-300l',
 };

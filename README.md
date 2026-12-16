@@ -23,6 +23,23 @@ The spec table is **not in this repository** (the repository is public). It live
    Changing a password logs out everyone who used the old one.
 4. **Load the data:** open `/#/update`, enter the editor password, and under "Replace the whole table (advanced)" upload the master Excel file (`Nakamura-Tome spec table (master).xlsx`), check the preview and publish.
 
+## Machine configuration rows
+
+Besides the manual spec tables, the table holds generated rows (`scripts/make-config-rows.mjs`), each in English and Japanese, linked by Pair ID:
+
+- **Machine configuration / 機械構成** (status `cat`): for every machine and spec, the layout, the number of turrets / tool units, each unit's position (upper/lower, left/right as seen from the front, type, channel, axes), spindles, channels, Y axis per turret, right-spindle X travel, tailstock and B axis / ATC; per machine, the tailstock types and parts catchers of the Options Guide. Sources: General Catalog E0701 (with pages), Options Guide Ver.4.0, or the product or distributor page for machines newer than the catalog.
+- **Derived** (status `dv`): live tooling and on which turret, and the total of the turrets' tool stations, only where they follow from the manual rows (cited) and the layout.
+- **Catalog specifications / カタログ仕様** (status `cat`): max. turning diameter and length, bar capacity and chuck size, only for machines with no manual table here.
+
+The search answers configuration questions ("how many turrets on the WY-150V", 「WY-150Vの上タレットは右？左？」, "does the SC-100 have a tailstock") from these rows only, and never uses them for any other question. To regenerate them from the machine layout data (a sibling repository) and write a new master Excel:
+
+```bash
+npm run specs:config -- ../nakamura-tome-learning-center --write
+npm run specs:workbook -- ja --out "Nakamura-Tome spec table (master) with configuration.xlsx"
+```
+
+Then upload the master under "Replace the whole table". Rows uploaded with status `cat` or `dv` keep it (they are not staff edits); a change sheet that changes one makes it `ed` like any other row. Replacing the whole table drops anything published since the master was made, so do it only when the master is up to date.
+
 ## Everyday updates
 
 Staff change the table with **change sheets** (`src/lib/changeSheet.ts`): a small Excel file, sheet "Changes", one row per Change, Add or Remove. The Update data page applies it to the current table, checks the values against the manual PDFs attached with it (`src/lib/pdfCheck.ts`, pdf.js loaded on that page only), shows every change, and after publishing downloads the new master Excel. Every publish and rollback records who did it. The How to update page (`#/how-to-update`) explains the process for staff, with the prompt for filling a sheet from a new manual with Genspark or another assistant.

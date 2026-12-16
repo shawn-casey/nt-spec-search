@@ -1,6 +1,6 @@
 // The spec search's word handling (no spec data here: the table is private, see src/data/private/).
 import { describe, expect, it } from 'vitest';
-import { asksQualifier, CONCEPT_BY_ID, qualifierWords, detectConcept, fold, isLabelCell, labelWords, queryTerms, toks } from './specSearch';
+import { asksQualifier, CONCEPT_BY_ID, decode, docKind, makeAsk, makeDetector, qualifierWords, detectConcept, fold, isLabelCell, labelWords, queryTerms, SpecIndex, toks } from './specSearch';
 
 const srcs = (q: string, c: string | null = null) => queryTerms(q, c ? CONCEPT_BY_ID[c] : null).filter((t) => !t.soft).map((t) => t.src);
 
@@ -95,5 +95,92 @@ describe('spelling variants and synonyms', () => {
   it('reads a dash cell as a value', () => {
     expect(isLabelCell('−')).toBe(false);
     expect(isLabelCell('Standard')).toBe(true);
+  });
+});
+
+// ---- machine configuration (made-up machines: XX-100 with a manual, YY-50 with configuration and catalog rows only) ----
+
+const COLS = ['m', 'e', 'l', 'g', 'i', 'o', 'v', 'u', 'r', 'd', 'p', 'x', 's'];
+const row = (m: string, l: string, g: string, i: string, o: string, v: string, d: string, p: string, s: string, u = '') => [m, '', l, g, i, o, v, u, '', d, p, '', s];
+const unit = (m: string, item: string, side: string, ch: string, axes: string) => [
+  row(m, 'en', 'Machine configuration', item, 'Position', side, 'E9999', '1', 'cat'),
+  row(m, 'en', 'Machine configuration', item, 'Type', 'Turret', 'E9999', '1', 'cat'),
+  row(m, 'en', 'Machine configuration', item, 'Channel', ch, 'E9999', '1', 'cat'),
+  row(m, 'en', 'Machine configuration', item, 'Axes', axes, 'E9999', '1', 'cat'),
+];
+const fake = decode({
+  cols: COLS,
+  site: {},
+  built: '2026-12-16',
+  rows: [
+    row('XX-100', 'en', 'Upper turret', 'Number of tool stations', '', '12', '4800000EAA', '1-2', 'ej'),
+    row('XX-100', 'en', 'Lower turret', 'Number of tool stations', '', '10', '4800000EAA', '1-2', 'ej'),
+    row('XX-100', 'en', 'Capacity', 'Max. bar size', '', '42', '4800000EAA', '1-1', 'ej', 'mm'),
+    row('XX-100', 'en', 'Machine configuration', 'Number of turrets / tool units', '', '2 turrets (upper and lower)', 'E9999', '1', 'cat'),
+    ...unit('XX-100', 'Upper turret', 'Right side (R-spindle side, as seen from the front)', 'CH1', 'X, Y, Z'),
+    ...unit('XX-100', 'Lower turret', 'Left side (L-spindle side, as seen from the front)', 'CH2', 'X, Z'),
+    row('XX-100', 'en', 'Machine configuration', 'Y axis', '', 'Upper turret: standard; Lower turret: none', 'E9999', '1', 'cat'),
+    row('XX-100', 'en', 'Machine configuration', 'Tailstock', '', 'None', 'Options-Guide-Ver.4.0', 'Tailstock', 'cat'),
+    row('XX-100', 'en', 'Machine configuration', 'Total tool stations (all turrets)', '', '22 (upper turret 12 + lower turret 10)', '4800000EAA', '1-2', 'dv'),
+    row('YY-50', 'en', 'Machine configuration', 'Number of turrets / tool units', '', '1 turret (upper)', 'example.com', 'products/yy-50', 'cat'),
+    ...unit('YY-50', 'Upper turret', 'Centre (not on one side)', 'CH1', 'X, Z'),
+    row('YY-50', 'en', 'Catalog specifications', 'Bar capacity', 'Standard', '51', 'E9999', '2', 'cat', 'mm'),
+  ],
+});
+const fakeIndex = new SpecIndex(fake.rows);
+const fakeAsk = makeAsk(fakeIndex, makeDetector(fakeIndex.models));
+const lines = (q: string) => fakeAsk(q).main.map((h) => `${h.rows[0].item}: ${h.rows.map((r) => r.value).join(' | ')}`);
+
+describe('machine configuration questions', () => {
+  it('routes configuration questions, and leaves manual spec questions alone', () => {
+    const id = (q: string) => detectConcept(q)?.id ?? null;
+    expect(id('how many turrets')).toBe('cfg_turrets');
+    expect(id('タレットは何個')).toBe('cfg_turrets');
+    expect(id('top turret left or right')).toBe('cfg_position');
+    expect(id('上タレットは右？左？')).toBe('cfg_position');
+    expect(id('how many tool stations')).toBe('stations');
+    expect(id('total tool stations')).toBe('cfg_total');
+    expect(id('Y axis')).toBe('cfg_y');
+    expect(id('Y axis travel')).toBe('travel');
+    expect(id('does it have a tailstock')).toBe('cfg_tailstock');
+    expect(id('tailstock stroke')).toBe('tailstock');
+    expect(id('parts catcher')).toBe('cfg_catcher');
+    expect(id('parts catcher max work size')).not.toBe('cfg_catcher');
+    expect(id('live tool speed')).toBe('live_speed');
+    expect(id('does it have live tooling')).toBe('cfg_live');
+    expect(id('B axis range')).toBe('b_range');
+    expect(id('how many channels')).toBe('cfg_channels');
+    expect(id('hydraulic system')).not.toBe('cfg_channels');
+  });
+  it('answers from the configuration rows', () => {
+    expect(lines('how many turrets on the XX-100')).toEqual([
+      'Number of turrets / tool units: 2 turrets (upper and lower)',
+      'Upper turret: Right side (R-spindle side, as seen from the front) | Turret | CH1 | X, Y, Z',
+      'Lower turret: Left side (L-spindle side, as seen from the front) | Turret | CH2 | X, Z',
+    ]);
+    expect(lines('XX-100 top turret left or right')).toEqual(['Upper turret: Right side (R-spindle side, as seen from the front) | Turret | CH1 | X, Y, Z']);
+    expect(lines('does the XX-100 have a tailstock')).toEqual(['Tailstock: None']);
+    expect(lines('XX-100 total tools')).toEqual(['Total tool stations (all turrets): 22 (upper turret 12 + lower turret 10)']);
+  });
+  it('says so when the question names a turret or side the machine does not have', () => {
+    expect(fakeAsk('XX-100 upper turret on the left?').notes?.[0].en).toMatch(/upper turret is on the right side .*not on the left/);
+    expect(fakeAsk('YY-50 lower turret left or right').notes?.[0].en).toMatch(/has no lower turret/);
+  });
+  it('keeps manual questions on manual rows', () => {
+    const a = fakeAsk('XX-100 number of tool stations');
+    expect(a.state).toBe('answer');
+    expect(a.main.every((h) => h.rows[0].group !== 'Machine configuration')).toBe(true);
+    expect(fakeAsk('XX-100 bar capacity').main[0].rows[0].doc).toBe('4800000EAA');
+  });
+  it('answers a machine with no manual from its catalog rows, and says "no table" for anything else', () => {
+    expect(fakeIndex.hasManual('YY-50')).toBe(false);
+    expect(fakeAsk('YY-50 bar capacity').main[0].rows[0].value).toBe('51');
+    expect(fakeAsk('YY-50 spindle speed').state).toBe('no-table');
+    expect(fakeAsk('YY-50 how many turrets').main[0].rows[0].value).toBe('1 turret (upper)');
+  });
+  it('knows the Options Guide and web pages as documents', () => {
+    expect(docKind('Options-Guide-Ver.4.0')).toBe('guide');
+    expect(docKind('nakamura-tome.com')).toBe('web');
+    expect(docKind('E0701')).toBe('catalog');
   });
 });

@@ -102,3 +102,17 @@ describe.skipIf(!local)('the real spec table', () => {
     expect(same).toBe(withX);
   });
 });
+
+describe('generated rows (status cat / dv)', () => {
+  const gen: SpecData = {
+    cols: ['id', 'm', 'e', 'l', 'g', 'i', 'o', 'v', 'u', 'r', 'd', 'p', 's'],
+    rows: [['R00001', 'XX-100', '', 'en', 'Machine configuration', 'Tailstock', '', 'None', '', '', 'E9999', '1', 'cat']],
+  };
+  it('keeps the status of new generated rows and of a whole-table upload, and marks a change-sheet edit "ed"', () => {
+    const added = compile(gen, [...toRecords(gen), { m: 'XX-100', e: '', l: 'en', g: 'Machine configuration', i: 'Y axis', o: '', v: 'Upper turret: standard', u: '', r: '', d: 'E9999', p: '1', s: 'cat' }], '2026-12-16');
+    expect(toRecords(added).map((r) => r.s)).toEqual(['cat', 'cat']);
+    const edited = [{ ...toRecords(gen)[0], v: 'Option' }];
+    expect(toRecords(compile(gen, edited, '2026-12-16'))[0].s).toBe('ed');
+    expect(toRecords(compile(gen, edited, '2026-12-16', { trustGenerated: true }))[0].s).toBe('cat');
+  });
+});

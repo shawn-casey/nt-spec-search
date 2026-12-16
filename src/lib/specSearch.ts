@@ -6,8 +6,13 @@
 //   3. rank that machine's table rows by keyword match (BM25), concept rows first;
 //   4. decide whether the top row is a safe answer. When it is not, say so ("not sure", "no such row")
 //      instead of showing an unrelated row as if it were the answer.
+// Machine configuration questions ("how many turrets", "is the upper turret on the left or the right") are
+// answered from the table's "Machine configuration / 機械構成" rows only (see cfgAnswer), and those rows never
+// answer any other question, so they cannot take a manual spec question's answer.
 
-export type Verification = 'ej' | 'tx' | '2x' | '2n' | '2l' | 'eye' | 'br' | 'cf' | 'ed'; // ed = edited by staff on the Update data page
+// ed = edited by staff on the Update data page; cat = from the General Catalog, the Options Guide or a spec
+// page (machine layout, options, catalog figures); dv = derived from manual rows already in the table
+export type Verification = 'ej' | 'tx' | '2x' | '2n' | '2l' | 'eye' | 'br' | 'cf' | 'ed' | 'cat' | 'dv';
 
 export interface SpecRow {
   model: string;
@@ -54,12 +59,24 @@ export function decode(raw: { cols: string[]; rows: string[][]; site: Record<str
 
 const N = (s: string | undefined) => (s ?? '').normalize('NFKC');
 
-/** What kind of document a doc number is: 4800679JBE (J at position 8) = Japanese manual, E = English, E0002 = catalog. */
-export function docKind(doc: string): 'ja' | 'en' | 'catalog' {
+/**
+ * What kind of document a doc number is: 4800679JBE (J at position 8) = Japanese manual, E = English,
+ * E0002 / E0701 = catalog, Options-Guide-Ver.4.0 = the Options Guide, a web address = a maker's or distributor's page.
+ */
+export type DocKind = 'ja' | 'en' | 'catalog' | 'guide' | 'web';
+export function docKind(doc: string): DocKind {
   if (/^E\d{4}$/.test(doc)) return 'catalog';
+  if (/^Options-Guide/i.test(doc)) return 'guide';
+  if (/\.[a-z]{2,}(\/|$)/i.test(doc)) return 'web';
   if (doc[7] === 'J') return 'ja';
   return 'en';
 }
+
+/** Rows generated from the catalog, the Options Guide or a spec page (cat), or derived from manual rows (dv): not read from a manual. */
+export const isGenerated = (r: { ver: string }) => r.ver === 'cat' || r.ver === 'dv';
+/** The machine configuration rows: answered only by configuration questions. */
+export const CFG_GROUPS = ['Machine configuration', '機械構成'];
+export const isCfgRow = (r: { group: string }) => CFG_GROUPS.includes(r.group);
 
 // ---- machine detection -----------------------------------------------------------------
 export const mkey = (s: string) => N(s).toUpperCase().replace(/Ⅱ/g, 'II').replace(/[^A-Z0-9]/g, '');
@@ -185,11 +202,98 @@ export interface Concept {
   bundle?: 'axes' | 'all';
   axes?: boolean; // the question's axis letters (X, Z2, ...) choose rows
   cross?: boolean; // answerable across machines
+  // a machine configuration question, answered from the "Machine configuration" rows only.
+  // strong: whenever the question says it; weak: only when no manual spec concept matches, or the question asks
+  // whether the machine has it ("does it have", "standard or option", "ある？")
+  config?: 'strong' | 'weak';
+  fallback?: string; // the manual concept to try when the machine has no such configuration row
 }
 
 const LIVE = '\\blive\\b|rotary|\\bdriven\\b|milling|回転工具|ミーリング|tool spindle|工具主軸'; // word bounded: "delivery" is not "live"
 const MOTOR = 'motor|kw|\\bhp\\b|horse ?power|power|出力|モータ|モーター|馬力|電動機|キロワット';
-export const CONCEPTS: Concept[] = [
+
+// ---- machine configuration concepts ----------------------------------------------------------------
+// Spec words: a question with one of these asks for a figure from the manual, not for the configuration.
+const CFG_SPEC = 'speed|rpm|min-1|回転数|回転速度|motor|電動機|出力|\\bkw\\b|torque|トルク|travel|stroke|移動量|ストローク|rapid|早送|thrust|推力|screw|ネジ|ねじ|feed|送り|accura|精度|weight|質量|重量|diameter|径|length|長さ|power|電源|holder|ホルダ|range|範囲|angle|角度|index|割出|clamp|クランプ|\\bmm\\b';
+const PRESENCE = /\b(have|has|had|with|without|equipped|available|offer(ed)?|options?|optional|standard|come with|comes with|is there|are there|any|which|does|do|can|yes|no)\b|[?？]\s*$|ある|あり|付き|付い|付け|装備|有無|標準|オプション|選べ|搭載|どの|どれ|対応|使える/;
+const TRAVEL_WORDS = /travel|stroke|ストローク|移動量|how far|動き/;
+const TURRETISH = 'turret|刃物台|タレット|tool spindle|工具主軸|\\bupper\\b|\\blower\\b|\\btop\\b|\\bbottom\\b|上|下';
+const SIDEISH = "\\b(left|right)\\b(?![- ]?(hand )?spindle)|which side|what side|\\bside\\b|\\bwhere\\b|\\bposition(ed)?\\b|\\blocat(ed|ion)\\b|左右|右(?!側?の?主軸)|左(?!側?の?主軸)|どちら側|どっち|どちら|どこ|位置|配置";
+export const CFG_CONCEPTS: Concept[] = [
+  {
+    id: 'cfg_total', en: 'total tool stations', ja: '工具取付本数の合計', config: 'strong', fallback: 'stations',
+    q: /\btotal\b.*\b(tools?|stations?|positions?|pockets?)\b|\b(tools?|stations?|positions?)\b.*\b(in total|total|altogether|combined|all (the )?turrets|both turrets)\b|(工具|本数|ステーション).*(合計|全部で|トータル|総数)|(合計|全部で|トータル|総)(の)?(工具|本数|ステーション)/,
+    row: /›\s?(total tool stations|工具取付本数の合計)/,
+  },
+  {
+    id: 'cfg_turrets', en: 'number of turrets', ja: 'タレット数', config: 'strong',
+    q: /how many (turrets|tool units)|number of (turrets|tool units)|turret count|\bturrets\b.*\b(how many|count)\b|(タレット|刃物台)(の|は|が)?(数|個数|台数|何個|何台|いくつ|なん個|なん台)|何(個|台)の?(タレット|刃物台)/,
+    qNot: /station|tool positions|ステーション|本数|割出数/,
+    row: /›\s?(number of turrets \/ tool units|タレット・工具ユニットの数)$/,
+  },
+  {
+    id: 'cfg_position', en: 'turret position', ja: 'タレットの位置', config: 'strong',
+    q: new RegExp(`^(?=.*(${TURRETISH}))(?=.*(${SIDEISH}))`),
+    qNot: new RegExp(`station|tool positions|mounting|ステーション|本数|位置決め|positioning|${CFG_SPEC}`),
+    row: /›\s?((upper|lower) (turret|tool spindle)|(上|下)(タレット|部工具主軸))/,
+  },
+  {
+    id: 'cfg_catcher', en: 'parts catchers', ja: 'パーツキャッチャ', config: 'strong',
+    q: /parts? ?catchers?|unloader|パーツキャッチャ|ワーク排出|remnant|残材/,
+    qNot: /biggest|largest|\bmax|size|weight|diameter|length|最大|径|長さ|質量|重量|サイズ|大きさ|stroke|ストローク/,
+    row: /›\s?(parts catchers|パーツキャッチャ)$/,
+  },
+  {
+    id: 'cfg_live', en: 'live tooling', ja: '回転工具', config: 'weak',
+    q: new RegExp(`(${LIVE})`),
+    qNot: new RegExp(`${CFG_SPEC}|station|ステーション|本数|size|サイズ|\\bmax|最高|最大`),
+    row: /›\s?(live tooling|回転工具\(ミーリング\))/,
+  },
+  {
+    id: 'cfg_y', en: 'Y axis', ja: 'Y軸', config: 'weak',
+    q: /(?<![a-z0-9])y[1-3]?[- ]?(axis|軸)?(?![a-z0-9])/,
+    qNot: new RegExp(`${CFG_SPEC}|\\bspec\\b|仕様`),
+    row: /›\s?(y axis|y軸)$/,
+  },
+  {
+    id: 'cfg_spindles', en: 'number of spindles', ja: '主軸数', config: 'strong',
+    q: /how many spindles|number of spindles|spindle count|twin[- ]spindle|\bspindles\b.*\bhow many\b|主軸(の|は|が)?(数|何個|何本|いくつ|何軸)|主軸数|スピンドル(の|は|が)?(数|何個|何本|いくつ)|スピンドル数|\b(do(es)?|is there|has|have|with|equipped|comes? with|any)\b.*\b(sub|second|2nd|opposed)[- ]?spindle|(サブ|第2|第二|背面)主軸(は|が)?(ある|あり|付|有無|搭載)|又兵衛(は|が)?(ある|あり|付|有無|搭載)/,
+    qNot: new RegExp(`${CFG_SPEC}|nose|端|bore|hole|穴|chuck|チャック|\\bbar\\b|棒材`),
+    row: /›\s?(number of spindles|主軸数)$/,
+  },
+  {
+    id: 'cfg_channels', en: 'number of channels', ja: '系統数', config: 'strong',
+    q: /\bchannels?\b|how many paths|number of paths|\bpaths\b|系統/,
+    qNot: /油圧|hydraul|電源|power|潤滑|lubric|coolant|切削油|空気|\bair\b/,
+    row: /›\s?(number of channels|系統数)/,
+  },
+  {
+    id: 'cfg_tailstock', en: 'tailstock', ja: '心押台', config: 'strong',
+    q: /^(?=.*(tail ?stock|心押|テール|芯押))(?=.*(\b(have|has|had|with|without|equipped|available|offer(ed)?|options?|optional|standard|comes? with|is there|any|types?|kinds?|which|what sort)\b|[?？]\s*$|ある|あり|付き|付い|装備|有無|標準|オプション|選べ|搭載|種類|タイプ|形式|方式|どの|ノック|knock|servo|manual|手動|retract|退避))/,
+    qNot: /stroke|travel|quill|taper|thrust|推力|ストローク|移動量|テーパ|心押軸|center|centre|センタ|\bmt\d|morse|diameter|径|weight|質量|speed|回転/,
+    row: /›\s?(tailstock|心押台\(テールストック\)|tailstock types|テールストックの種類)$/,
+  },
+  {
+    id: 'cfg_b', en: 'B axis / ATC', ja: 'B軸・ATC', config: 'weak',
+    q: /(?<![a-z0-9])b[- ]?(axis|軸)|\batc\b|tool spindle|工具主軸|swivel(l)?ing turret|b軸/,
+    qNot: new RegExp(`${CFG_SPEC}|tools|magazine|stored|pocket|マガジン|収納|旋回範囲|本数`),
+    row: /›\s?(b axis \/ atc|b軸・atc)$/,
+  },
+  {
+    id: 'cfg_x3', en: 'right-spindle X travel', ja: 'R側主軸のX軸移動', config: 'weak',
+    q: /(?<![a-z0-9])x3(?![0-9])|(right|sub|r)[- ]?spindle.*\b(x[- ]?axis|in x|x travel|move in x|moves in x)|(r側|右|背面|サブ)主軸.*x(軸|方向)/,
+    qNot: new RegExp(`speed|rpm|motor|電動機|rapid|早送|thrust|推力|screw|ネジ|feed|送り|accura|精度|\\bmm\\b`),
+    row: /x travel \(|のx軸移動/,
+  },
+  {
+    id: 'cfg_layout', en: 'machine layout', ja: '機械構成', config: 'strong',
+    q: /\blayout\b|\bconfiguration\b|\bconfig\b|構成|レイアウト|配置/,
+    qNot: /station|本数/,
+    row: /›\s?(layout|構成の概要)$/,
+  },
+];
+
+export const MANUAL_CONCEPTS: Concept[] = [
   {
     id: 'b_range', en: 'B-axis range', ja: 'B軸の旋回範囲',
     q: /\bb\d?[- ]?(axis|軸)?\s*(range|tilt|swivel|angle|index|rotation)|(tilt|swivel|milling head angle)|b\d?軸.*(角度|範囲|旋回)|旋回(角度|範囲)/,
@@ -329,6 +433,7 @@ export const CONCEPTS: Concept[] = [
     row: /r-?spindle|r-side spindle|sub spindle|r側主軸|r主軸|rサブ|又兵衛|mata/, prefer: [/spindle speed|回転速度/],
   },
 ];
+export const CONCEPTS: Concept[] = [...CFG_CONCEPTS, ...MANUAL_CONCEPTS];
 
 // ---- coverage: the answer gate ----------------------------------------------------------------
 // A row is shown as THE answer only when it covers every distinctive word of the question: the words left
@@ -651,11 +756,21 @@ export function queryTerms(q: string, concept: Concept | null): Term[] {
 export const CONCEPT_BY_ID = Object.fromEntries(CONCEPTS.map((c) => [c.id, c]));
 export const CROSS_CONCEPTS = CONCEPTS.filter((c) => c.cross);
 
-/** The first concept the question names, in the order above (most specific first). */
+/**
+ * The concept the question names: the first manual spec concept in the order above (most specific first),
+ * unless a machine configuration concept applies (a strong one whenever the question says it; a weak one only
+ * when no manual concept matches, the question asks whether the machine has it, or the manual concept is an
+ * axis named with no travel word: "NT-Flex+ Y axis").
+ */
 export function detectConcept(q: string): Concept | null {
   const s = norm(q);
-  for (const c of CONCEPTS) if (c.q.test(s) && !(c.qNot && c.qNot.test(s))) return c;
-  return null;
+  const ok = (c: Concept) => c.q.test(s) && !(c.qNot && c.qNot.test(s));
+  const manual = MANUAL_CONCEPTS.find(ok) ?? null;
+  for (const c of CFG_CONCEPTS) {
+    if (!ok(c)) continue;
+    if (c.config === 'strong' || !manual || PRESENCE.test(s) || (manual.id === 'travel' && !TRAVEL_WORDS.test(s))) return c;
+  }
+  return manual;
 }
 
 const SIDE_Q = /\b(r|sub|right|second)[- ]?spindle|r側|r主軸|右側?の?主軸|サブ|背面|又兵衛|mata|第2主軸/;
@@ -755,6 +870,7 @@ interface Doc {
   ctext: string; // for the answer gate: group, item, option names, unit, other-language labels
   ctoks: Set<string>;
   bTravel: boolean; // a B-axis travel figure in mm: the slide that carries the sub spindle
+  cfg: boolean; // a machine configuration row: only configuration questions use it
   quals: string[]; // qualifier families and pairs the row's label has
   vtext: string; // the row's written values and notes ("Chip conveyor", "Option"): only to order the choices, never to answer
 }
@@ -788,6 +904,7 @@ export interface Answer {
   missing: string[]; // not-sure: the question's words no candidate row says
   unasked: string[]; // not-sure: the words of the matching row that make it another spec ("lock", "braking")
   others: Hit[]; // answer: the other candidates worth showing (they say at least one of the question's words)
+  notes?: { en: string; ja: string }[]; // configuration answers: what the question assumed that the machine does not have
 }
 
 /** Column labels for a row (see SpecIndex.columnLabels); lang: the language the labels are written in. */
@@ -845,6 +962,7 @@ export class SpecIndex {
   private tables = new Map<string, Doc[]>(); // one manual's table (model, edition, doc), in table order
   private byKey = new Map<string, Doc>();
   private byLabel = new Map<string, Doc[]>(); // model|doc|page|label: to find a row's twin in the other manual
+  private manual = new Set<string>(); // machines with rows read from a manual (not only generated rows)
   /** The row's label in the other language: its twin's, or the one other machines use for the same label ('' if none). */
   otherLabel: (r: SpecRow) => string = () => '';
 
@@ -872,6 +990,11 @@ export class SpecIndex {
       const key = hitKey(r);
       const list = items.get(key);
       if (list) list.push(r); else items.set(key, [r]);
+      if (!isGenerated(r)) this.manual.add(r.model);
+    }
+    // the manuals' languages; a machine with no manual: the languages of its catalog rows
+    for (const r of rows) {
+      if (this.manual.has(r.model) ? isGenerated(r) : isCfgRow(r)) continue;
       const ls = this.langsOf.get(r.model) ?? new Set<string>();
       ls.add(r.lang);
       this.langsOf.set(r.model, ls);
@@ -895,7 +1018,7 @@ export class SpecIndex {
       const gi = cnorm(`${r0.group} ${r0.item}`);
       const quals = QUAL_FAMILY.filter((f) => f.re.test(gi)).map((f) => f.name);
       const vtext = cnorm(list.map((r) => `${/\d/.test(r.value) && !/[a-z぀-ヿ㐀-鿿]{3,}/i.test(r.value) ? '' : r.value} ${r.remarks}`).join(' '));
-      this.docs.push({ key, model: r0.model, tf, len, first: r0, rows: list, text: norm(`${r0.group} › ${r0.item}`), axes, order: order++, ctext, ctoks, bTravel, quals, vtext });
+      this.docs.push({ key, model: r0.model, tf, len, first: r0, rows: list, text: norm(`${r0.group} › ${r0.item}`), axes, order: order++, ctext, ctoks, bTravel, cfg: isCfgRow(r0), quals, vtext });
       for (const t of tf.keys()) this.df.set(t, (this.df.get(t) ?? 0) + 1);
       for (const w of N(`${r0.group} ${r0.item}`).toLowerCase().match(/[a-z]{5,}/g) ?? []) this.known.add(w);
     }
@@ -927,6 +1050,16 @@ export class SpecIndex {
 
   langs(model: string): Set<string> {
     return this.langsOf.get(model) ?? new Set();
+  }
+
+  /** Does the table have rows read from this machine's manual (not only configuration and catalog rows)? */
+  hasManual(model: string): boolean {
+    return this.manual.has(model);
+  }
+
+  /** The machine's configuration rows as hits, in table order, both languages. */
+  cfgHits(model: string): Hit[] {
+    return this.docs.filter((d) => d.cfg && d.model === model).map((d) => ({ key: d.key, score: 0, model: d.model, rows: d.rows, concept: true }));
   }
 
   private fullText = new Map<string, string>();
@@ -977,7 +1110,7 @@ export class SpecIndex {
   says(model: string, term: Term): boolean {
     let t = this.fullText.get(model);
     if (t === undefined) {
-      t = cnorm(this.docs.filter((d) => d.model === model).map((d) => `${d.ctext} ${d.rows.map((r) => `${r.value} ${r.remarks} ${r.unit}`).join(' ')}`).join(' \n '));
+      t = cnorm(this.docs.filter((d) => d.model === model && !d.cfg).map((d) => `${d.ctext} ${d.rows.map((r) => `${r.value} ${r.remarks} ${r.unit}`).join(' ')}`).join(' \n '));
       this.fullText.set(model, t);
     }
     const w = cnorm(term.src);
@@ -1031,6 +1164,8 @@ export class SpecIndex {
     const out: Hit[] = [];
     for (const d of this.docs) {
       if (d.model !== model) continue;
+      // configuration rows answer configuration questions only, and those questions only them
+      if (d.cfg !== !!concept?.config) continue;
       let s = this.bm25(qt, d);
       const gi = d.text;
       const isC = concept ? this.isConcept(concept, d) && (!axes.length || axisMatch(axes, d.axes)) : false;
@@ -1090,7 +1225,7 @@ export class SpecIndex {
 
   /** The concept's rows for every machine (cross-machine questions). */
   conceptRows(c: Concept): Hit[] {
-    return this.docs.filter((d) => this.isConcept(c, d)).map((d) => ({ key: d.key, score: 0, model: d.model, rows: d.rows, concept: true }));
+    return this.docs.filter((d) => !d.cfg && this.isConcept(c, d)).map((d) => ({ key: d.key, score: 0, model: d.model, rows: d.rows, concept: true }));
   }
 
   doc(key: string): Doc | undefined {
@@ -1162,6 +1297,140 @@ export function maxFigure(value: string, c: Concept): number | null {
   return max >= lo && max <= hi ? max : null;
 }
 
+// ---- machine configuration answers --------------------------------------------------------------
+// The "Machine configuration / 機械構成" rows are written by scripts/make-config-rows.mjs: one row per fact, and
+// one row per tool unit whose option lines are Position / Type / Channel / Axes. This reads them by that wording.
+type Side = 'left' | 'right' | 'center';
+interface CfgUnit {
+  hit: Hit;
+  tier: 'upper' | 'lower';
+  side: Side;
+  type: 'turret' | 'b-turret' | 'tool-spindle' | 'fixed-turret';
+}
+function cfgUnit(h: Hit): CfgUnit | null {
+  const item = N(h.rows[0].item);
+  const tier = /^upper|^上/i.test(item) ? 'upper' : /^lower|^下/i.test(item) ? 'lower' : null;
+  if (!tier || !/turret|tool spindle|タレット|工具主軸/i.test(item)) return null;
+  const val = (re: RegExp) => N(h.rows.find((r) => re.test(N(r.option)))?.value ?? '');
+  const pos = val(/^(position|位置)$/i);
+  const typ = val(/^(type|形式)$/i);
+  const side: Side = /^(left|左)/i.test(pos) ? 'left' : /^(right|右)/i.test(pos) ? 'right' : 'center';
+  const type = /^(b-axis tool spindle|atc付き)/i.test(typ) ? 'tool-spindle' : /^(swivel|b軸旋回)/i.test(typ) ? 'b-turret' : /^(fixed|固定)/i.test(typ) ? 'fixed-turret' : 'turret';
+  return { hit: h, tier, side, type };
+}
+/** "JX-250W (2 lower turrets)" -> "JX250W", "NT-Flex+" -> "NTFLEX+": an edition named in the question. */
+const edKey = (s: string) => N(s).toUpperCase().replace(/\([^)]*\)/g, '').replace(/[^A-Z0-9+]/g, '');
+const SIDE_WORD: Record<Side, { en: string; ja: string }> = {
+  left: { en: 'on the left side', ja: '左側' },
+  right: { en: 'on the right side', ja: '右側' },
+  center: { en: 'in the centre (not on one side)', ja: '中央（左右の区別なし）' },
+};
+
+/**
+ * Answer a machine configuration question from the machine's configuration rows: the row(s) of the concept in the
+ * edition (spec) the question names, else the first; the other specs' rows as variants. null when the machine has
+ * no configuration rows; 'fallback' when it has none for this concept and the concept has a manual fallback.
+ */
+export function cfgAnswer(index: SpecIndex, machine: Detected, concept: Concept, rest: string, q: string, base: Answer): Answer | 'fallback' | null {
+  const all = index.cfgHits(machine.name);
+  if (!all.length) return null;
+  const lang = all.some((h) => h.rows[0].lang === base.lang) ? base.lang : all[0].rows[0].lang;
+  const hs = all.filter((h) => h.rows[0].lang === lang);
+  const is = (c: Concept) => (h: Hit) => c.row.test(norm(`${h.rows[0].group} › ${h.rows[0].item}`));
+  const eds = [...new Set(hs.map((h) => h.rows[0].edition))].filter(Boolean);
+  const qk = edKey(q);
+  const named = eds.filter((e) => edKey(e) && qk.includes(edKey(e))).sort((a, b) => edKey(b).length - edKey(a).length)[0];
+  const ed = named ?? eds[0] ?? '';
+  const inEd = (e: string) => hs.filter((h) => h.rows[0].edition === e);
+  // a concept's rows in a spec, else the machine-wide ones (parts catchers, live tooling ...)
+  const pick = (c: Concept, e: string) => {
+    const x = inEd(e).filter(is(c));
+    return x.length ? x : inEd('').filter(is(c));
+  };
+  const units = (e: string) => (inEd(e).length ? inEd(e) : inEd('')).map(cfgUnit).filter((u): u is CfgUnit => !!u);
+  const C = CONCEPT_BY_ID;
+  const m = machine.name.replace(/³/g, '3');
+  const notes: { en: string; ja: string }[] = [];
+
+  const select = (e: string, note: boolean): Hit[] => {
+    const say = (en: string, ja: string) => note && notes.push({ en, ja });
+    switch (concept.id) {
+      case 'cfg_turrets':
+        return [...pick(C.cfg_turrets, e), ...units(e).map((u) => u.hit)];
+      case 'cfg_layout':
+        return [...pick(C.cfg_layout, e), ...pick(C.cfg_turrets, e)];
+      case 'cfg_tailstock':
+        return [...inEd(e).filter(is(concept)), ...(e ? inEd('').filter(is(concept)) : [])];
+      case 'cfg_x3': {
+        const x = pick(concept, e);
+        return x.length ? x : pick(C.cfg_spindles, e);
+      }
+      case 'cfg_position': {
+        const t = norm(rest).replace(/下さい|ください|以上|以下|上記|上限|下限/g, '');
+        const up = /\b(upper|top)\b|上/.test(t);
+        const low = /\b(lower|bottom)\b|下/.test(t);
+        const tier = up !== low ? (up ? 'upper' : 'lower') : null;
+        const l = /\bleft\b|左/.test(t);
+        const r = /\bright\b(?![- ]?spindle)|右(?!側?の?主軸)/.test(t);
+        const side: Side | null = l !== r ? (l ? 'left' : 'right') : null;
+        const askTs = /tool spindle|工具主軸|\batc\b/.test(t);
+        const askTurret = /turret|刃物台|タレット/.test(t);
+        const allU = units(e);
+        let us = allU;
+        if (askTs) us = us.filter((u) => u.type === 'tool-spindle');
+        if (tier) us = us.filter((u) => u.tier === tier);
+        const what = { en: askTs ? 'tool spindle' : 'turret', ja: askTs ? '工具主軸' : 'タレット' };
+        const tw = tier ? { en: tier, ja: tier === 'upper' ? '上' : '下' } : { en: '', ja: '' };
+        if (!us.length) {
+          say(`The ${m} has no ${tw.en ? tw.en + ' ' : ''}${what.en}. Its tool units are shown instead.`, `${m}に${tw.ja}${what.ja}はありません。代わりに工具ユニットの構成を示します。`);
+          return [...pick(C.cfg_turrets, e), ...allU.map((u) => u.hit)];
+        }
+        if (side) {
+          const at = us.filter((u) => u.side === side);
+          if (at.length) us = at;
+          else if (tier || askTs) {
+            const sides = [...new Set(us.map((u) => u.side))];
+            say(
+              `The ${m}'s ${tw.en ? tw.en + ' ' : ''}${what.en} is ${sides.map((x) => SIDE_WORD[x].en).join(' and ')} (as seen from the front), not on the ${side}.`,
+              `${m}の${tw.ja}${what.ja}は${sides.map((x) => SIDE_WORD[x].ja).join('・')}です（機械正面から見て）。${side === 'left' ? '左' : '右'}側ではありません。`,
+            );
+          } else {
+            say(`No tool unit of the ${m} is on the ${side} side (as seen from the front).`, `${m}の${side === 'left' ? '左' : '右'}側（機械正面から見て）に工具ユニットはありません。`);
+            us = allU;
+          }
+        }
+        if (!askTs && askTurret && us.every((u) => u.type === 'tool-spindle'))
+          say(`The ${m}'s ${tw.en ? tw.en + ' ' : ''}unit is a B-axis tool spindle with ATC, not a turret.`, `${m}の${tw.ja ? tw.ja + '部' : ''}ユニットはATC付きB軸工具主軸で、タレットではありません。`);
+        return us.map((u) => u.hit);
+      }
+      default:
+        return pick(concept, e);
+    }
+  };
+
+  const main = select(ed, true);
+  if (!main.length) {
+    if (concept.fallback) return 'fallback';
+    return { ...base, concept, state: index.hasManual(machine.name) ? 'no-row' : 'no-table' };
+  }
+  // the same facts in the machine's other specs (NT-Flex / NT-Flex+, JX-250S / JX-250W ...)
+  const variants: Variant[] = [];
+  const sameIn: string[] = [];
+  if (ed && main.some((h) => h.rows[0].edition === ed)) {
+    for (const e of eds) {
+      if (e === ed) continue;
+      const vs = select(e, false).filter((h) => h.rows[0].edition === e);
+      if (!vs.length) continue;
+      if (sig(vs) === sig(main.filter((h) => h.rows[0].edition === ed))) sameIn.push(e);
+      else variants.push({ edition: e, hits: vs.slice(0, 8) });
+    }
+  }
+  // other configuration rows worth a look: the other units (position), the units (layout)
+  const shown = new Set(main.map((h) => h.key));
+  const others = concept.id === 'cfg_position' || concept.id === 'cfg_layout' ? units(ed).map((u) => u.hit).filter((h) => !shown.has(h.key)) : [];
+  return { ...base, concept, state: 'answer', main: main.slice(0, 8), hits: [...main, ...others], variants, sameIn, others: others.slice(0, 4), notes };
+}
+
 export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null) {
   return (q: string, opts: AskOptions | number = {}): Answer => {
     const o: AskOptions = typeof opts === 'number' ? { k: opts } : opts;
@@ -1176,7 +1445,13 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
     let rest = index.fixTypos(machine ? stripModel(q, machine.name) : N(q)).replace(/\bthru\b/gi, 'through');
     // other machines' names are no spec words ("wt" of WT-150V)
     for (const m of index.models) if (mkey(rest).includes(mkey(m)) || mkey(rest).includes(mkey(m).replace(/II/g, '2'))) rest = stripModel(rest, m);
-    const concept = detectConcept(rest);
+    let concept = detectConcept(rest);
+    // a machine configuration question: answered from the machine's configuration rows
+    if (concept?.config && machine && !multi) {
+      const c = cfgAnswer(index, machine, concept, rest, q, { ...base, concept });
+      if (c === 'fallback') concept = CONCEPT_BY_ID[concept.fallback!];
+      else if (c) return c;
+    }
     const axes = concept?.axes ? axesOf(rest) : [];
     base.concept = concept;
     base.axes = axes;
@@ -1214,6 +1489,10 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
       return { ...base, machine: null, state: 'cross', cross, crossMin: min };
     }
     if (!machine) return { ...base, state: 'no-machine' };
+    // A machine with no manual table here (only configuration and catalog rows): a catalog figure answers,
+    // anything else is "no manual spec table yet", never a nearby row.
+    const noManual = !index.hasManual(machine.name);
+    const finish = (x: Answer): Answer => (noManual && x.state !== 'answer' ? { ...x, state: 'no-table' } : x);
 
     const terms = queryTerms(rest, concept);
     const scored = index.score(rest, machine.name, concept, qLang, terms);
@@ -1233,14 +1512,21 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
     const res: Answer = { ...base, hits };
 
     if (!o.pick) {
-      if (concept && !scored.some((h) => h.concept)) return { ...res, state: 'no-row' };
-      if (!ranked.length) return { ...res, state: 'nothing' };
+      if (concept && !scored.some((h) => h.concept)) {
+        // "WT-100 tailstock": no tailstock row in the manual, so the configuration says whether it has one
+        // (never for a tailstock figure: "tailstock stroke" stays "no such row")
+        const cf = concept.id === 'tailstock' ? CONCEPT_BY_ID.cfg_tailstock : null;
+        const c = cf && !cf.qNot?.test(norm(rest)) ? cfgAnswer(index, machine, cf, rest, q, { ...base, concept: cf }) : null;
+        if (c && c !== 'fallback' && c.state === 'answer') return c;
+        return finish({ ...res, state: 'no-row' });
+      }
+      if (!ranked.length) return finish({ ...res, state: 'nothing' });
       const t = ranked[0];
       // The gate: the top row must say every distinctive word of the question. The reason names only words
       // the machine's table really never says (not "hz" when a row reads 50/60 Hz): else no reason at all.
-      if (t.miss?.length) return { ...res, state: 'not-sure', missing: terms.filter((x) => t.miss!.includes(x.src) && !index.says(machine.name, x)).map((x) => x.src) };
+      if (t.miss?.length) return finish({ ...res, state: 'not-sure', missing: terms.filter((x) => t.miss!.includes(x.src) && !index.says(machine.name, x)).map((x) => x.src) });
       // ... and no qualifier the question did not ask for ("spindle lock braking torque" for "spindle torque")
-      if (t.quals?.length) return { ...res, state: 'not-sure', unasked: qualifierWords(`${t.rows[0].group} ${t.rows[0].item}`, t.quals) };
+      if (t.quals?.length) return finish({ ...res, state: 'not-sure', unasked: qualifierWords(`${t.rows[0].group} ${t.rows[0].item}`, t.quals) });
       if (!concept || !t.concept) {
         // No concept: trust the keyword match only when it is clear. A rival is another row that also covers
         // the question but gives a different value (the same value in another unit or manual is no rival).
@@ -1255,7 +1541,7 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
         const variant = rivals.some((h) => bare(h) === bare(t));
         // a label that says two or more things the question did not ("C-axis braking torque" for "spindle torque")
         const sure = (a >= 4.5 || need >= 2) && b <= a * 0.75 && !variant && (t.extra ?? 0) < 2;
-        if (!sure) return { ...res, state: 'not-sure' };
+        if (!sure) return finish({ ...res, state: 'not-sure' });
       }
     }
 
@@ -1309,6 +1595,6 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
     const need = terms.filter((x) => !x.soft).length;
     // Other rows worth showing: the concept's rows, or rows that say at least one of the question's words
     const others = rest2.filter((h) => (top.concept ? h.concept : false) || (need > 0 && (h.miss?.length ?? 0) < need) || (!need && h.score > 0)).slice(0, 4);
-    return { ...res, state: 'answer', main, variants, sameIn, hits: [top, ...rest2].slice(0, k), others };
+    return finish({ ...res, state: 'answer', main, variants, sameIn, hits: [top, ...rest2].slice(0, k), others });
   };
 }

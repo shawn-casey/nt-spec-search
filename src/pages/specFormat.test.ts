@@ -67,7 +67,7 @@ describe('formatValue', () => {
 
   it.skipIf(!raw)('never loses a figure, over every value in the spec table', () => {
     const { rows } = decode(raw as never);
-    expect(rows.length).toBe(9628);
+    expect(rows.filter((r) => r.ver !== 'cat' && r.ver !== 'dv').length).toBe(9628); // the manual rows
     const bad: string[] = [];
     for (const r of rows) {
       const src = tidy(r.value);

@@ -356,7 +356,7 @@ export default function SpecAdmin() {
       }
       const first = current.rows.length === 0;
       const base: SpecData = first ? { cols: SHEET_COLS.map((c) => c.key), rows: recs.map((r) => SHEET_COLS.map((c) => r[c.key] ?? '')) } : current;
-      const next = { ...compile(base, recs, localDate()), site: { ...SPEC_SITE, ...(current.site ?? {}) }, built: current.built ?? localDate() };
+      const next = { ...compile(base, recs, localDate(), { trustGenerated: true }), site: { ...SPEC_SITE, ...(current.site ?? {}) }, built: current.built ?? localDate() };
       const d = diff(first ? [] : ensureIds(toRecords(current)), toRecords(next));
       setFull({ kind: 'preview', name: file.name, next, d, first });
     } catch (e) {
