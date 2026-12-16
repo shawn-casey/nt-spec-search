@@ -21,7 +21,7 @@ The spec table is **not in this repository** (the repository is public). It live
    - `EDITOR_PASSWORD` also opens Update data.
 
    Changing a password logs out everyone who used the old one.
-4. **Load the data:** open `/#/update`, enter the editor password, and under "Replace the whole table (advanced)" upload the master Excel file (`Nakamura-Tome spec table (master).xlsx`), check the preview and publish.
+4. **Load the data:** open `/#/update`, enter the editor password, and under "Replace the whole table (advanced)" upload the latest master Excel file (now `Nakamura-Tome spec table (master) v3.xlsx`: manual spec tables, machine configuration, installation conditions and NC specifications), check the preview and publish.
 
 ## Machine configuration rows
 
@@ -39,6 +39,18 @@ npm run specs:workbook -- ja --out "Nakamura-Tome spec table (master) with confi
 ```
 
 Then upload the master under "Replace the whole table". Rows uploaded with status `cat` or `dv` keep it (they are not staff edits); a change sheet that changes one makes it `ed` like any other row. Replacing the whole table drops anything published since the master was made, so do it only when the master is up to date.
+
+## Installation conditions and NC specifications
+
+The table also holds rows read from the manuals' installation and NC chapters (operation and maintenance manuals), each cited with its document and page:
+
+- **Installation conditions / 設置条件**: power supply and kVA per spindle motor combination, required current per supply voltage, breaker, power and grounding cable sizes, short-circuit breaking capacity, voltage fluctuation, the optional transformer, compressor and shop air pressures, air flow and quality, ambient temperature and humidity, floor vibration and soil bearing capacity.
+- **NC specifications / NC装置仕様**: the NC model, controlled and simultaneously controlled axes, least input and command increments, program storage and registerable programs, display, I/O interface, position encoders, and the NC unit's own enclosure and environment limits.
+- **Spindle–motor combinations / 主軸・モータ組み合わせ**.
+
+They are not a manual spec table: a machine with only these rows (AS-200, SC-200II, NTY3-100V) still shows "no manual spec table yet" for anything else. The search answers the machine installation temperature, humidity and floor vibration from the installation rows and shows the NC unit's own limit beside them, never as the answer unless the question names the NC unit. A voltage ("200V current") or spindle size ("combination φ65") in the question picks the option lines.
+
+In a "Replace the whole table" upload, a new row that comes with its own ID and check status keeps the status (it was added to the master by the scripts); rows typed in with an empty ID are marked "ed" as before.
 
 ## Everyday updates
 

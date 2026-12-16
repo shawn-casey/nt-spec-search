@@ -184,3 +184,102 @@ describe('machine configuration questions', () => {
     expect(docKind('E0701')).toBe('catalog');
   });
 });
+
+// ---- installation conditions, NC specifications, spindle–motor combinations (made-up machines ZZ-200 and ZZ-10) ----
+const chapter = decode({
+  cols: COLS,
+  site: {},
+  built: '2026-12-16',
+  rows: [
+    row('ZZ-200', 'en', 'Power requirements', 'Power supply', '', '30.0 (35.0)', '4800001EAA', '1-6', 'ej', 'kVA'),
+    row('ZZ-200', 'en', 'Power requirements', 'Air pressure supply', '', '0.5 to 0.7', '4800001EAA', '1-6', 'ej', 'MPa'),
+    row('ZZ-200', 'en', 'Lower turret', 'Number of tool stations', '', '10', '4800001EAA', '1-2', 'ej'),
+    row('ZZ-200', 'en', 'Installation conditions', 'Ambient temperature range (machine installation site)', '', '0 to 40', '4830001EAA', '1-1', '2x', '°C'),
+    row('ZZ-200', 'en', 'Installation conditions', 'Power requirements', 'L-spindle 15/11 kW', '33.0 (36.0)', '4830001EAA', '1-14', '2x', 'kVA'),
+    row('ZZ-200', 'en', 'Installation conditions', 'Required current capacity', 'L-spindle 15/11 kW, input 200 V', '100 (110)', '4830001EAA', '1-14', '2x', 'A'),
+    row('ZZ-200', 'en', 'Installation conditions', 'Required current capacity', 'L-spindle 15/11 kW, input 400 V', '50 (55)', '4830001EAA', '1-14', '2x', 'A'),
+    row('ZZ-200', 'en', 'Installation conditions', 'Breaker rated current', 'All listed spindle motor combinations', '150 or more', '4830001EAA', '1-15', '2x', 'A'),
+    row('ZZ-200', 'en', 'Installation conditions', 'Compressor: required flow volume (guideline)', '', 'At least 600', '4830001EAA', '1-20', 'tx', 'L/min'),
+    row('ZZ-200', 'en', 'NC specifications', 'System', '', 'FANUC 0i-TF', '4800001EAA', '1-10', '2x'),
+    row('ZZ-200', 'en', 'NC specifications', 'Controlled axes', '', '4 axes', '4800001EAA', '1-10', '2x'),
+    row('ZZ-200', 'en', 'NC specifications', 'Simultaneously controlled axes', '', 'Upper turret: 3 axes / Lower turret: 2 axes', '4800001EAA', '1-10', '2x'),
+    row('ZZ-200', 'en', 'NC specifications', 'Environmental requirements: Temperature', '', '0 to 40', '4800001EAA', '1-16', '2x', '°C'),
+    row('ZZ-200', 'en', 'NC specifications', 'Environmental requirements: Humidity relative', '', 'Less than 75', '4800001EAA', '1-16', '2x', '%'),
+    row('ZZ-200', 'en', 'Spindle–motor combinations', 'Spindle diameter – spindle motor combination', 'L ϕ51 / R ϕ51', 'L 15/11 / R 11/7.5', '4800001EAA', '1-30', '2x', 'kW'),
+    row('ZZ-200', 'en', 'Spindle–motor combinations', 'Spindle diameter – spindle motor combination', 'L ϕ65 / R ϕ51', 'L 18.5/15 / R 11/7.5', '4800001EAA', '1-30', '2x', 'kW'),
+    row('ZZ-10', 'en', 'Machine configuration', 'Number of turrets / tool units', '', '1 turret (upper)', 'E9999', '1', 'cat'),
+    row('ZZ-10', 'en', 'Installation conditions', 'Breaker rated current', 'Main spindle 11/7.5 kW', '100 or more', '4830002EAA', '2-1', '2x', 'A'),
+  ],
+});
+const chIndex = new SpecIndex(chapter.rows);
+const chAsk = makeAsk(chIndex, makeDetector(chIndex.models));
+
+describe('installation conditions and NC specifications', () => {
+  it('routes the new questions to their concepts', () => {
+    const id = (q: string) => detectConcept(q)?.id ?? null;
+    expect(id('breaker size')).toBe('breaker');
+    expect(id('ブレーカ定格電流')).toBe('breaker');
+    expect(id('current at 200 V')).toBe('current');
+    expect(id('200Vでの所要電流')).toBe('current');
+    expect(id('power supply cable size')).toBe('cable');
+    expect(id('earth resistance')).toBe('ground');
+    expect(id('ambient temperature')).toBe('ambient');
+    expect(id('NC unit ambient temperature')).toBe('nc_env');
+    expect(id('NC装置の周囲温度')).toBe('nc_env');
+    expect(id('floor vibration limit')).toBe('floor_vib');
+    expect(id('soil bearing capacity')).toBe('soil');
+    expect(id('compressor flow')).toBe('air_flow');
+    expect(id('air consumption')).toBe('air'); // not "air conditioning"
+    expect(id('dew point')).toBe('air_quality');
+    expect(id('how many controlled axes')).toBe('nc_axes');
+    expect(id('同時制御軸数')).toBe('nc_simul');
+    expect(id('least input increment')).toBe('nc_incr');
+    expect(id('最小移動単位')).toBe('nc_cmd');
+    expect(id('program memory')).toBe('nc_prog');
+    expect(id('登録本数')).toBe('nc_progn');
+    expect(id('display size')).toBe('nc_display');
+    expect(id('Ethernet')).toBe('nc_io');
+    expect(id('FANUC model')).toBe('nc');
+    expect(id('spindle motor combination')).toBe('comb');
+    expect(id('power supply voltage')).toBe('voltage');
+    expect(id('how many kVA')).toBe('power');
+  });
+  it('keeps the spec table row first for kVA, and answers the installation questions from their rows', () => {
+    expect(chAsk('ZZ-200 kVA').main[0].rows[0].value).toBe('30.0 (35.0)');
+    expect(chAsk('ZZ-200 breaker').main[0].rows[0].value).toBe('150 or more');
+    expect(chAsk('ZZ-200 compressor flow').main[0].rows[0].value).toBe('At least 600');
+    expect(chAsk('ZZ-200 NC model').main[0].rows[0].value).toBe('FANUC 0i-TF');
+    expect(chAsk('ZZ-200 how many controlled axes').main[0].rows[0].value).toBe('4 axes');
+  });
+  it('picks the option lines by the voltage or the spindle size asked', () => {
+    expect(chAsk('ZZ-200 400V current').main[0].rows.map((r) => r.value)).toEqual(['50 (55)']);
+    expect(chAsk('ZZ-200 current').main[0].rows).toHaveLength(2);
+    expect(chAsk('ZZ-200 spindle motor combination φ65').main[0].rows.map((r) => r.value)).toEqual(['L 18.5/15 / R 11/7.5']);
+  });
+  it('reads a turret named in the question from the value of a simultaneous-axes row', () => {
+    const a = chAsk('ZZ-200 simultaneous axes lower turret');
+    expect(a.state).toBe('answer');
+    expect(a.main[0].rows[0].item).toBe('Simultaneously controlled axes');
+  });
+  it('answers the machine installation temperature, with the NC unit limit beside it, never as the answer', () => {
+    const a = chAsk('ZZ-200 ambient temperature');
+    expect(a.main[0].rows[0].group).toBe('Installation conditions');
+    expect(a.others.some((h) => h.alt && h.rows[0].group === 'NC specifications')).toBe(true);
+    expect(chAsk('ZZ-200 NC unit temperature').main[0].rows[0].group).toBe('NC specifications');
+    // no installation humidity row: the NC unit's is a choice, not the answer
+    const h = chAsk('ZZ-200 humidity');
+    expect(h.state).toBe('not-sure');
+    expect(h.hits[0].rows[0].group).toBe('NC specifications');
+  });
+  it('reads "Y-axis spec" as an edition, not an axis the row must name', () => {
+    expect(queryTerms('Y-axis spec breaker', CONCEPT_BY_ID.breaker).some((t) => t.src === 'Y')).toBe(false);
+    expect(queryTerms('Y axis travel', CONCEPT_BY_ID.travel).some((t) => t.src === 'Y')).toBe(true);
+  });
+  it('does not count installation rows as a manual spec table', () => {
+    expect(chIndex.hasManual('ZZ-10')).toBe(false);
+    expect(chAsk('ZZ-10 breaker').state).toBe('answer');
+    expect(chAsk('ZZ-10 spindle speed').state).toBe('no-table');
+    expect(docKind('4830002EAA')).toBe('en');
+    expect(docKind('4830002JAA')).toBe('ja');
+  });
+});

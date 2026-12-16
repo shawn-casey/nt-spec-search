@@ -44,7 +44,7 @@ export const SHEET_COLS: { key: string; en: string; ja: string; w: number }[] = 
 
 export const STATUS_CODES: Record<string, { en: string; ja: string }> = {
   ej: { en: 'Same value in the English and Japanese manuals', ja: '英語版・日本語版の取説で同じ値' },
-  tx: { en: 'Matching row in both manuals (text)', ja: '両方の取説に対応する行あり（文字）' },
+  tx: { en: 'Checked against the manual text (and the other manual’s matching row, where there is one)', ja: '取説の文字と照合（他言語の取説に対応する行があればその行とも）' },
   '2x': { en: 'Read twice from one manual', ja: '片方の取説から2通りで読み取り' },
   '2n': { en: 'Read twice from one manual (numbers)', ja: '片方の取説から2通りで読み取り（数値）' },
   '2l': { en: 'Read twice from one manual (label)', ja: '片方の取説から2通りで読み取り（項目名）' },
@@ -218,6 +218,8 @@ export function diff(before: Rec[], after: Rec[]): Diff {
  *   Generated rows (status cat or dv, written by scripts/make-config-rows.mjs) keep their status when they are
  *   new, and in a whole-table upload (trustGenerated): a master with new or regenerated configuration rows is not
  *   an edit by staff. A change sheet that changes a generated row makes it "ed" like any other.
+ * - In a whole-table upload, a new row that comes with its own ID and a check status also keeps its status: it was
+ *   added to the master by the scripts with the rows they checked (staff add rows with an empty ID, and those are "ed").
  * - "Other manual" text is rebuilt from each row's Pair ID.
  */
 export function compile(prev: SpecData, recs: Rec[], today = new Date().toISOString().slice(0, 10), opts: { trustGenerated?: boolean } = {}): SpecData {
@@ -225,6 +227,7 @@ export function compile(prev: SpecData, recs: Rec[], today = new Date().toISOStr
   const old = new Map(before.map((r) => [r.id, r]));
   let next = Math.max(0, ...before.map((r) => idNum(r.id)), ...recs.map((r) => idNum(r.id ?? ''))) + 1;
   const out = recs.map((r) => ({ ...r }));
+  const withId = new Set(out.filter((r) => r.id).map((r) => r.id));
   for (const r of out) if (!r.id) r.id = idOf(next++);
   const byId = new Map(out.map((r) => [r.id, r]));
 
@@ -232,7 +235,8 @@ export function compile(prev: SpecData, recs: Rec[], today = new Date().toISOStr
     const b = old.get(r.id);
     const contentChanged = !b || CONTENT.some((k) => (b[k] ?? '') !== (r[k] ?? ''));
     const generated = GENERATED_STATUS.has(r.s ?? '') && (!b || opts.trustGenerated);
-    if (contentChanged && !generated && (!b || (b.s ?? '') === (r.s ?? ''))) {
+    const checkedNew = !b && opts.trustGenerated && withId.has(r.id) && !!r.s && r.s !== 'ed' && !!STATUS_CODES[r.s];
+    if (contentChanged && !generated && !checkedNew && (!b || (b.s ?? '') === (r.s ?? ''))) {
       r.s = 'ed';
       r.upd = today;
       r.n = '';

@@ -5,7 +5,7 @@ import { learningCenterPage } from '../data/specSite';
 import { SPECS } from '../data/specs';
 import { t } from '../i18n';
 import {
-  decode, docKind, isCfgRow, isGenerated, makeAsk, makeDetector, SpecIndex, stripModel,
+  CHAPTER_CONCEPT_IDS, decode, docKind, isCfgRow, isGenerated, isNcConcept, makeAsk, makeDetector, SpecIndex, stripModel,
   type Answer, type AskOptions, type ColumnLabels, type Concept, type CrossEntry, type Hit, type SpecData, type SpecRow, type Variant,
 } from '../lib/specSearch';
 import { fetchSpecs, specsGeneration } from '../lib/specData';
@@ -121,6 +121,8 @@ function Fmt({ segs }: { segs: Seg[] }) {
   );
 }
 const segsOf = (r: SpecRow) => formatValue(tidy(r.value), unitOf(r));
+const NC_GROUPS = ['NC specifications', 'NC装置仕様'];
+const INSTALL_GROUPS = ['Installation conditions', '設置条件'];
 const BLANK = () => t('blank in the manual', '取説では空欄');
 function Cells({ cells }: { cells: SpecRow[] }) {
   if (!cells.length) return <span className="spec-blank">{BLANK()}</span>;
@@ -794,8 +796,8 @@ export function MachineTable({ e, model, lang }: { e: Engine; model: string; lan
 
 const EXAMPLES = () =>
   t(
-    ['What bar size can the WY-150V do?', 'SC-100 machine weight', 'How many turrets does the WY-150V have?', 'which machines take 80 mm bar?'],
-    ['WY-150Vの棒材作業能力は？', 'SC-100の機械質量', 'WY-150Vのタレットは何個？', '80mmのバーが通る機種は？'],
+    ['What bar size can the WY-150V do?', 'SC-100 machine weight', 'How many turrets does the WY-150V have?', 'which machines take 80 mm bar?', 'SC-100 breaker size'],
+    ['WY-150Vの棒材作業能力は？', 'SC-100の機械質量', 'WY-150Vのタレットは何個？', '80mmのバーが通る機種は？', 'SC-100のブレーカ容量'],
   );
 
 function MachinePicker({ e, q, run }: { e: Engine; q: string; run: (s: string) => void }) {
@@ -862,14 +864,16 @@ export default function SpecSearch() {
       : '';
   const m = answer?.machine?.name ?? '';
   const cLabel = answer?.concept ? t(answer.concept.en, answer.concept.ja) : '';
+  // the manuals the table cites (not the catalog, the Options Guide or web pages)
+  const manualCount = useMemo(() => (e ? new Set(e.data.rows.filter((r) => docKind(r.doc) === 'en' || docKind(r.doc) === 'ja').map((r) => r.doc)).size : 0), [e]);
 
   return (
     <>
       {!q && (
         <p className="lead spec-lead">
           {t(
-            'Type a machine name and the spec you need. The answer is the row from the manual’s spec table, with its page, not an AI summary.',
-            '機種名と知りたい仕様を入力してください。取扱説明書の仕様表から該当する行を、ページ番号付きでそのまま表示します（AIの回答ではありません）。',
+            'Type a machine name and the spec you need. The answer is the row from the manual, with its page, not an AI summary.',
+            '機種名と知りたい仕様を入力してください。取扱説明書の該当する行を、ページ番号付きでそのまま表示します（AIの回答ではありません）。',
           )}
         </p>
       )}
@@ -896,8 +900,8 @@ export default function SpecSearch() {
       </form>
       <p className="small muted spec-covers">
         {t(
-          'Covers the spec tables in the customer manuals, and the machine layouts and options in the General Catalog and the Options Guide.',
-          '検索の対象は、お客様向け取扱説明書の仕様表と、総合カタログ・オプション説明書の機械構成とオプションです。',
+          'Covers the manuals’ spec tables, NC specifications and installation conditions, plus machine layouts and options from the catalog and the Options Guide.',
+          '対象：取扱説明書の仕様表・NC装置仕様・設置条件と、カタログ・オプション説明書の機械構成とオプション。',
         )}
       </p>
       {!q && (
@@ -936,21 +940,27 @@ export default function SpecSearch() {
 
       {e && answer?.state === 'cross' && <CrossList a={answer} link={crossLink} />}
 
-      {e && answer?.state === 'no-table' && <NoTable name={answer.machine!.name} />}
+      {e && answer?.state === 'no-table' && <NoTable name={answer.machine!.name} installation={e.index.hasGroup(answer.machine!.name, INSTALL_GROUPS)} />}
 
       {e && answer?.state === 'no-row' && (
         <div className="callout callout-caution spec-norow" role="status">
           <p className="callout-title">
             <strong>
-              {answer.concept?.id === 'nc'
-                ? t(`NC specifications are not covered: the ${m} spec table has no NC unit row.`, `NC仕様は収録していません。${m} の仕様表に NC装置の行はありません。`)
-                : t(`No ${cLabel} row in the ${m} spec table.`, `${m} の仕様表に${cLabel}の行はありません。`)}
+              {isNcConcept(answer.concept?.id)
+                ? e.index.hasGroup(m, NC_GROUPS)
+                  ? t(`The ${m} NC specifications here do not give the ${cLabel}.`, `${m} のNC装置仕様に${cLabel}の記載はありません。`)
+                  : t(`No NC specifications for the ${m} here yet.`, `${m} のNC装置仕様はまだ収録されていません。`)
+                : CHAPTER_CONCEPT_IDS.has(answer.concept?.id ?? '')
+                  ? t(`No ${cLabel} row for the ${m}: its manuals here do not list it.`, `${m} の取説には${cLabel}の記載がありません。`)
+                  : t(`No ${cLabel} row in the ${m} spec table.`, `${m} の仕様表に${cLabel}の行はありません。`)}
             </strong>
           </p>
           <p className="small">
-            {answer.concept?.id === 'nc'
-              ? t('Ask the NC team or check the NC manual. The machine’s spec table is below.', 'NC担当にお問い合わせいただくか、NC取扱説明書をご確認ください。下に機械の全仕様を表示しています。')
-              : t('The manual’s spec table does not list it. All its specs are below.', '取説の仕様表には記載がありません。下に全仕様を表示しています。')}
+            {isNcConcept(answer.concept?.id)
+              ? t('Ask the NC team or check the NC manual. All the machine’s rows are below.', 'NC担当にお問い合わせいただくか、NC取扱説明書をご確認ください。下に機械の全項目を表示しています。')
+              : CHAPTER_CONCEPT_IDS.has(answer.concept?.id ?? '')
+                ? t('Installation conditions are read from the installation chapter of the manuals; not every manual here has one. All the machine’s rows are below.', '設置条件は取説の据え付けの章から読み取っています。収録している取説すべてにこの章があるわけではありません。下に機械の全項目を表示しています。')
+                : t('The manual’s spec table does not list it. All its specs are below.', '取説の仕様表には記載がありません。下に全仕様を表示しています。')}
           </p>
           <ScopeNote />
         </div>
@@ -1005,8 +1015,8 @@ export default function SpecSearch() {
 
       <p className="small muted spec-foot">
         {t(
-          `Source: the machine specification tables of 46 customer manuals (English and Japanese) and the SC-200IIL catalog, extracted ${e?.data.built ?? ''} and checked value by value against the pages. Where the English and Japanese manuals disagree, both values are shown. Machine configuration (turrets, their sides and axes, spindles, channels, tailstock, parts catchers) comes from the General Catalog E0701, the Options Guide Ver.4.0 and the product pages, each cited with its page; machines without a manual here (AS-200, SC-200II, SC-300IIL, NTY3-100V and newer ones) have only these and their catalog figures. Not covered: NC specifications and full option lists.`,
-          `出典：お客様向け取扱説明書46冊（日本語版・英語版）の機械仕様表と SC-200IIL カタログ。${e?.data.built ?? ''} に抽出し、ページと1件ずつ照合しています。日本語版と英語版で値が異なる箇所は両方を表示します。機械構成（タレットの数・左右・軸、主軸、系統、テールストック、パーツキャッチャ）は総合カタログ E0701、オプション説明書 Ver.4.0、製品ページより、それぞれページ付きで記載しています。取説が手元にない機種（AS-200、SC-200II、SC-300IIL、NTY3-100V、新機種など）は、これらとカタログ値のみです。未収録：NC仕様、オプションの全一覧。`,
+          `Source: ${manualCount} customer manuals (English and Japanese; operation and maintenance manuals): their machine specification tables, NC specifications, installation conditions (power, air supply, site) and spindle–motor combination lists, extracted ${e?.data.built ?? ''} and checked value by value against the pages; and the SC-200IIL catalog. Where the English and Japanese manuals disagree, both values are shown. Machine configuration (turrets, their sides and axes, spindles, channels, tailstock, parts catchers) comes from the General Catalog E0701, the Options Guide Ver.4.0 and the product pages, each cited with its page. Machines without a manual spec table here (AS-200, SC-200II, SC-300IIL, NTY3-100V and newer ones) have only these, their catalog figures and, for some, the installation conditions of their manual. Not covered: the full NC function lists and full option lists.`,
+          `出典：お客様向け取扱説明書${manualCount}冊（日本語版・英語版。取扱説明書・保守説明書）の機械仕様表、NC装置仕様、設置条件（電源・エア・設置場所）、主軸・モータ組み合わせ表。${e?.data.built ?? ''} に抽出し、ページと1件ずつ照合しています。ほかに SC-200IIL カタログ。日本語版と英語版で値が異なる箇所は両方を表示します。機械構成（タレットの数・左右・軸、主軸、系統、テールストック、パーツキャッチャ）は総合カタログ E0701、オプション説明書 Ver.4.0、製品ページより、それぞれページ付きで記載しています。取説の仕様表が未収録の機種（AS-200、SC-200II、SC-300IIL、NTY3-100V、新機種など）は、これらとカタログ値、一部の機種は取説の設置条件のみです。未収録：NC機能の全一覧、オプションの全一覧。`,
         )}
       </p>
       {e && (
@@ -1020,7 +1030,7 @@ export default function SpecSearch() {
   );
 }
 
-function NoTable({ name }: { name: string }) {
+function NoTable({ name, installation }: { name: string; installation: boolean }) {
   const m = MODELS.find((x) => plainName(x.name) === plainName(name));
   const s = m ? SPECS[m.id] : undefined;
   const n = plainName(name);
@@ -1044,6 +1054,14 @@ function NoTable({ name }: { name: string }) {
           `機械構成は調べられます。例：「${n}のタレットは何個」「${n}にテールストックはある？」「${n}のパーツキャッチャ」。下に機械構成の行を表示しています。`,
         )}
       </p>
+      {installation && (
+        <p className="small">
+          {t(
+            `The installation conditions of its manual (power, breaker, air supply, site) are here too: ask, for example, “${n} breaker” or “${n} air pressure”.`,
+            `取説の設置条件（電源・ブレーカ・エア・設置場所）も調べられます。例：「${n}のブレーカ」「${n}のエア圧」。`,
+          )}
+        </p>
+      )}
       {m && (
         <p className="small">
           <a className="text-link" href={learningCenterPage(m.id)} target="_blank" rel="noreferrer">
@@ -1061,8 +1079,8 @@ function ScopeNote() {
   return (
     <p className="small spec-scope">
       {t(
-        'This search covers the spec tables in the customer manuals, and the machine layouts and options in the General Catalog and the Options Guide. If it isn’t here, check the internal spec sheets or ask the engineering/technical team.',
-        'この検索の対象は、お客様向け取扱説明書の仕様表と、総合カタログ・オプション説明書の機械構成とオプションです。ここにない場合は、社内仕様書をご確認いただくか、技術部門にお問い合わせください。',
+        'This search covers the spec tables, NC specifications and installation conditions in the customer manuals, and the machine layouts and options in the General Catalog and the Options Guide. If it isn’t here, check the internal spec sheets or ask the engineering/technical team.',
+        'この検索の対象は、お客様向け取扱説明書の仕様表・NC装置仕様・設置条件と、総合カタログ・オプション説明書の機械構成とオプションです。ここにない場合は、社内仕様書をご確認いただくか、技術部門にお問い合わせください。',
       )}
     </p>
   );

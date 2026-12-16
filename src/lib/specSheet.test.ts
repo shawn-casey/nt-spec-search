@@ -103,6 +103,25 @@ describe.skipIf(!local)('the real spec table', () => {
   });
 });
 
+describe('a whole-table upload with new checked rows', () => {
+  it('keeps the status of new rows that come with their own ID, and marks rows added without one "ed"', () => {
+    const base = toRecords({ ...tiny, cols: tiny.cols, rows: tiny.rows });
+    const withIds = ensureIds(base);
+    const added = [
+      ...withIds,
+      { id: 'R90001', m: 'XX-100', e: '', l: 'en', g: 'Installation conditions', i: 'Breaker rated current', o: '', v: '100 or more', u: 'A', r: '', d: '4800000EAA', p: '9-1', s: '2x', pair: 'R90002' },
+      { id: 'R90002', m: 'XX-100', e: '', l: 'ja', g: '設置条件', i: 'ブレーカ定格電流', o: '', v: '100以上', u: 'A', r: '', d: '4800000JAA', p: '9-1', s: 'tx', pair: 'R90001' },
+      { m: 'XX-100', e: '', l: 'en', g: 'Installation conditions', i: 'Fuse capacity', o: '', v: '250', u: 'A', r: '', d: '4800000EAA', p: '9-2', s: '2x' },
+    ];
+    const whole = toRecords(compile(tiny, added, '2026-12-16', { trustGenerated: true }));
+    expect(whole.slice(3).map((r) => r.s)).toEqual(['2x', 'tx', 'ed']);
+    expect(whole[3].x).toBe('ブレーカ定格電流 = 100以上 (4800000JAA p.9-1)');
+    expect(whole.slice(0, 3).map((r) => r.s)).toEqual(['ej', 'ej', '2x']);
+    // a change sheet (no trust): new rows are staff edits
+    expect(toRecords(compile(tiny, added, '2026-12-16')).slice(3).map((r) => r.s)).toEqual(['ed', 'ed', 'ed']);
+  });
+});
+
 describe('generated rows (status cat / dv)', () => {
   const gen: SpecData = {
     cols: ['id', 'm', 'e', 'l', 'g', 'i', 'o', 'v', 'u', 'r', 'd', 'p', 's'],

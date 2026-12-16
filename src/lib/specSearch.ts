@@ -206,8 +206,17 @@ export interface Concept {
   // strong: whenever the question says it; weak: only when no manual spec concept matches, or the question asks
   // whether the machine has it ("does it have", "standard or option", "ある？")
   config?: 'strong' | 'weak';
-  fallback?: string; // the manual concept to try when the machine has no such configuration row
+  fallback?: string; // the concept to try when the machine has no row of this one (a configuration or a manual concept)
+  // the machine installation conditions: the NC unit's own limits (alt) are another spec. They are offered beside the
+  // answer ("other rows that match"), and as choices when the machine has no row of this concept, never as the answer.
+  alt?: string;
+  valueCovers?: boolean; // on this concept's rows, a word the row's value says counts as covered ("lower turret: 3 axes")
+  narrow?: boolean; // the voltage ("200 V") or the spindle size ("φ65") in the question picks the row's option lines
 }
+
+/** Groups read from the manuals' installation and NC chapters, not from their spec tables. */
+export const CHAPTER_GROUPS = ['Installation conditions', '設置条件', 'NC specifications', 'NC装置仕様', 'Spindle–motor combinations', '主軸・モータ組み合わせ'];
+export const isChapterRow = (r: { group: string }) => CHAPTER_GROUPS.includes(r.group);
 
 const LIVE = '\\blive\\b|rotary|\\bdriven\\b|milling|回転工具|ミーリング|tool spindle|工具主軸'; // word bounded: "delivery" is not "live"
 const MOTOR = 'motor|kw|\\bhp\\b|horse ?power|power|出力|モータ|モーター|馬力|電動機|キロワット';
@@ -264,7 +273,7 @@ export const CFG_CONCEPTS: Concept[] = [
   {
     id: 'cfg_channels', en: 'number of channels', ja: '系統数', config: 'strong',
     q: /\bchannels?\b|how many paths|number of paths|\bpaths\b|系統/,
-    qNot: /油圧|hydraul|電源|power|潤滑|lubric|coolant|切削油|空気|\bair\b/,
+    qNot: /油圧|hydraul|電源|power|潤滑|lubric|coolant|切削油|空気|\bair\b|simultan|同時|controlled ax|制御軸|\bnc\b|fanuc|nc装置/,
     row: /›\s?(number of channels|系統数)/,
   },
   {
@@ -293,7 +302,166 @@ export const CFG_CONCEPTS: Concept[] = [
   },
 ];
 
+// The NC unit, in a question about its environment ("NC unit temperature", 「NC装置の周囲温度」)
+const NCWORD = '\\bnc\\b|\\bcnc\\b|nc unit|control(ler)? (unit|cabinet|box)|nc装置|制御装置|コントローラ|ＮＣ';
+const NC_GROUP = /^(nc specifications|nc装置仕様) ?›/;
+const INSTALL_GROUP = /^(installation conditions|設置条件) ?›/;
+
+// From the manuals' installation and NC chapters (groups "Installation conditions", "NC specifications",
+// "Spindle–motor combinations"). They come first: their wording is more specific than the spec table concepts below.
+const CHAPTER_CONCEPTS: Concept[] = [
+  {
+    id: 'comb', en: 'spindle–motor combination', ja: '主軸・モータ組み合わせ', narrow: true, fallback: 'spin_motor',
+    q: /combination|組み?合わ?せ|組合せ|主軸径.{0,6}(モータ|モーター|電動機)|spindle (diameter|size|bore).{0,12}motor|motor.{0,12}spindle (diameter|size)/,
+    row: /spindle[–-]motor combinations|主軸・モータ組み合わせ/,
+  },
+  {
+    id: 'nc_env', en: 'NC unit environment', ja: 'NC装置の環境条件',
+    q: new RegExp(`^(?=.*(${NCWORD}))(?=.*(temperat|温度|humid|湿度|vibrat|振動|environment|環境|enclosure|箱体|dust|防塵))`),
+    row: /environmental requirements|環境条件|enclosure|箱体/, rowNot: INSTALL_GROUP,
+  },
+  {
+    id: 'nc_simul', en: 'simultaneously controlled axes', ja: '同時制御軸数', valueCovers: true,
+    q: /simultaneous(ly)?[- ]?(controlled |control )?(ax[ie]s)?|同時制御|同時.{0,3}軸/,
+    row: /simultaneously controlled axes|同時制御軸数/,
+  },
+  {
+    id: 'nc_axes', en: 'controlled axes', ja: '制御軸数', valueCovers: true,
+    q: /((how many|number of|no\.? of) )?(controlled|control|cnc|nc) ax[ie]s|(how many|number of) ax[ie]s|付加制御軸|制御軸(数)?|(?<!主)軸数/,
+    qNot: /simultan|同時/,
+    row: /› ?(controlled axes|制御軸|付加制御軸)$/, prefer: [/› ?(controlled axes|制御軸)$/],
+  },
+  {
+    id: 'nc_cmd', en: 'least command increment', ja: '最小移動単位',
+    q: /(least|min(imum)?|smallest) command (increment|unit)|command increment|最小移動単位|移動単位|最小指令単位/,
+    row: /least command increment|最小移動単位/,
+  },
+  {
+    id: 'nc_incr', en: 'least input increment', ja: '最小設定単位',
+    q: /(least|min(imum)?|smallest) (input |setting )?(increment|resolution)|input increment|最小設定単位|設定単位|分解能/,
+    row: /least input increment|最小設定単位/,
+  },
+  {
+    id: 'nc_progn', en: 'registerable programs', ja: '登録プログラム個数',
+    q: /registr?(er)?able programs?|number of programs|how many programs|programs? (can|could) (it|i|we|you)? ?(store|save|register|hold)|登録(プログラム)?(個数|本数|数)|プログラム(の)?(登録)?(個数|本数|数)|登録本数|登録数/,
+    row: /registr?(er)?able programs|登録プログラム個数/,
+  },
+  {
+    id: 'nc_prog', en: 'program storage capacity', ja: 'プログラム記憶容量',
+    q: /program (storage|memory|capacity|size)|part program|\bmemory\b|storage capacity|tape length|プログラム(記憶)?容量|記憶容量|メモリ|テープ長/,
+    row: /program storage|プログラム記憶容量/,
+  },
+  {
+    id: 'nc_display', en: 'NC display and operation panel', ja: 'NCの表示部・操作パネル',
+    q: /\bdisplay\b|\bscreen\b|\bmonitor\b|\blcd\b|touch ?(panel|screen)|\bhmi\b|keyboard|operation panel|operator panel|表示器|表示部|画面|モニタ|液晶|タッチパネル|操作パネル|操作盤|キーボード/,
+    row: /display|表示部|\bhmi\b|操作パネル|operation panel|keyboard|操作部/, rowNot: INSTALL_GROUP,
+    prefer: [/display|表示部/, /\bhmi\b/],
+  },
+  {
+    id: 'nc_io', en: 'I/O interface', ja: '入出力インタフェース',
+    q: /interface|ethernet|\busb\b|memory card|cf card|\blan\b|rs-?232|\bi\/o\b|入出力|インタ[ー]?フェ[ー]?ス|イーサネット|メモリカード/,
+    row: /i\/o interface|入出力インタフェース/,
+  },
+  {
+    id: 'nc_enc', en: 'position encoder', ja: '位置検出器',
+    q: /encoder|位置検出器|エンコーダ/, row: /position encoder|位置検出器/,
+  },
+  {
+    id: 'air_quality', en: 'recommended compressed air quality', ja: '推奨エアの品質', bundle: 'all',
+    q: /air quality|quality of (the )?(compressed |shop )?air|compressed air (quality|class)|dew ?point|露点|particles?|粒子|oil (content|concentration)|油分|(エア|空気)(の)?(品質|質|清浄度)|清浄度|iso ?8573|dry air|乾燥/,
+    row: /recommended compressed air|推奨エア/,
+  },
+  {
+    id: 'air_flow', en: 'compressor flow volume', ja: 'コンプレッサの必要流量',
+    q: /(\bair\b|compressor|コンプレッサ|エア|空気).{0,20}(flow|volume|l\/min|流量)|(flow|流量).{0,20}(\bair\b|compressor|コンプレッサ|エア)|必要流量|compressor (capacity|size|output)|コンプレッサ(の)?(容量|能力|サイズ|吐出)/,
+    row: /required flow volume|必要流量/,
+  },
+  {
+    id: 'air_comp', en: 'compressor pressure', ja: 'コンプレッサの必要エア圧力', fallback: 'air',
+    q: /compressor|コンプレッサ/, row: /compressor: required air pressure|コンプレッサ: ?必要エア圧力/,
+  },
+  {
+    id: 'air_shop', en: 'shop air pressure at the machine connection', ja: '工場エア供給圧力（機械接続口）', fallback: 'air',
+    q: /shop air|factory air|plant air|元圧|工場エア|供給圧|(supply|line|inlet) pressure|at (the )?(machine )?connection|接続口/,
+    row: /shop air supply pressure|工場エア供給圧力/,
+  },
+  {
+    id: 'temp_var', en: 'ambient temperature variation', ja: '周囲温度の変化', alt: 'nc_env',
+    q: /(temperature|温度).{0,15}(change|variation|fluctuat|swing|変化|変動)|(change|variation|変化|変動).{0,15}(temperature|温度)|air[- ]?condition(ing|er)?|\baircon\b|空調|エアコン/,
+    row: /temperature variation|温度の変化幅|air conditioning|空調/, rowNot: NC_GROUP,
+    prefer: [/desired|変化幅/],
+  },
+  {
+    id: 'ambient', en: 'ambient temperature (installation site)', ja: '周囲温度（設置場所）', alt: 'nc_env',
+    q: /ambient|temperature|周囲温度|使用温度|温度|気温|°c|℃/, qNot: /coolant|切削油|クーラント|\boil\b|油温|spindle|主軸|hydraul|油圧/,
+    row: /ambient temperature|周囲温度/, rowNot: /nc specifications|nc装置仕様|variation|変化|daily|一日/,
+  },
+  {
+    id: 'humidity', en: 'humidity (installation site)', ja: '湿度（設置場所）', alt: 'nc_env',
+    q: /humid|湿度/, row: /humidity|湿度/, rowNot: NC_GROUP,
+  },
+  {
+    id: 'floor_vib', en: 'floor vibration', ja: '床振動', alt: 'nc_env',
+    q: /(floor|ground|site|installation|foundation|設置|床|地盤|基礎).{0,25}(vibration|振動)|(vibration|振動).{0,25}(floor|ground|site|installation|limit|allow|permiss|床|設置|許容)/,
+    row: /floor vibration|床振動/,
+  },
+  {
+    id: 'soil', en: 'soil bearing capacity', ja: '地耐力',
+    q: /\bsoil\b|bearing capacity|地耐力|foundation|基礎|floor (load|bearing|strength)|床(の)?(強度|耐荷重)/,
+    row: /soil bearing|地耐力/,
+  },
+  {
+    id: 'icu', en: 'short-circuit breaking capacity', ja: '定格遮断容量', narrow: true,
+    q: /short[- ]?circuit|breaking capacity|遮断容量|\bicu\b|\bics\b|interrupt(ing)? capacity/,
+    row: /short-circuit breaking|定格遮断容量/,
+  },
+  {
+    id: 'breaker', en: 'breaker rated current', ja: 'ブレーカ定格電流', narrow: true,
+    q: /breaker|ブレーカ|\bnfb\b|\bmccb\b/, row: /breaker rated current|ブレーカ定格電流/,
+  },
+  {
+    id: 'fuse', en: 'fuse capacity', ja: 'ヒューズ容量', q: /\bfuses?\b|ヒューズ/, row: /fuse|ヒューズ/,
+  },
+  {
+    id: 'cable', en: 'power supply cable size', ja: '電源線の太さ', narrow: true,
+    q: /cable|\bwires?\b|wiring|電線|電源線|ケーブル|配線|断面積|cross[- ]section|\bsq\b|mm2|mm²|\bawg\b|線の太さ|線径/,
+    qNot: /ground|earth|接地|アース/,
+    row: /power supply cable|電源線/,
+  },
+  {
+    id: 'ground', en: 'grounding', ja: '接地',
+    q: /\bground(ing)?\b|\bearth(ing)?\b|接地|アース/, row: /grounding|接地|アース/,
+  },
+  {
+    id: 'transformer', en: 'power supply with the optional transformer', ja: 'オプション電源トランス使用時の電源',
+    q: /transformers?( (voltages?|power( supply)?|supply|input))?|(voltages?|power supply|supply|power) (with|via|using|for|on) (the |an )?(optional )?transformer|トランス/,
+    row: /transformer|トランス/, rowNot: /breaker|ブレーカ|cable|電線/,
+  },
+  {
+    id: 'fluct', en: 'permissible voltage fluctuation', ja: '電圧の変動幅',
+    q: /(voltage|電圧|電源|power|supply).{0,15}(fluctuat|変動|variation|tolerance)|(fluctuat|変動).{0,15}(voltage|電圧|電源)|電圧変動/,
+    row: /voltage fluctuation|電圧の変動/,
+  },
+  {
+    id: 'current', en: 'required current', ja: '所要電流容量', narrow: true,
+    q: /\bcurrent\b|\bamps?\b|amperes?|amperage|電流|アンペア/, qNot: /breaker|ブレーカ|short[- ]?circuit|遮断|\bfuse|ヒューズ|24 ?v ?dc|dc ?24/,
+    row: /required current|所要電流/,
+  },
+  {
+    id: 'voltage', en: 'power supply voltage', ja: '電源電圧',
+    q: /voltage|電圧|\bvolts?\b|\bvac\b|3[- ]?phase|three[- ]phase|三相|3相/, qNot: /light|照明|lamp|ランプ/,
+    row: /power supply|電源|voltage|電圧/, unit: /(^|[^a-z])v(ac)?([^a-z]|$)|vac|ac ?\d{3}/i,
+    rowNot: /cable|電線|断面積|current|電流|nc specifications|nc装置仕様|control unit|light|照明|lamp|fluctuat|変動|transformer|トランス/,
+    prefer: [/\(standard\)|\(標準\)/],
+  },
+];
+
+/** Concepts answered from the installation and NC chapters; nc_* and nc: the NC unit. */
+export const CHAPTER_CONCEPT_IDS = new Set([...CHAPTER_CONCEPTS.map((c) => c.id), 'nc']);
+export const isNcConcept = (id: string | undefined) => !!id && (id === 'nc' || id.startsWith('nc_'));
+
 export const MANUAL_CONCEPTS: Concept[] = [
+  ...CHAPTER_CONCEPTS,
   {
     id: 'b_range', en: 'B-axis range', ja: 'B軸の旋回範囲',
     q: /\bb\d?[- ]?(axis|軸)?\s*(range|tilt|swivel|angle|index|rotation)|(tilt|swivel|milling head angle)|b\d?軸.*(角度|範囲|旋回)|旋回(角度|範囲)/,
@@ -373,7 +541,10 @@ export const MANUAL_CONCEPTS: Concept[] = [
   {
     id: 'air', en: 'air supply', ja: '空気圧源',
     q: /\bair\b|エア|空気|空圧|pneumatic/, qNot: /oil[- ]?air|オイルエア|air ?blow|エアブロー/,
-    row: /air pres|air supply|air source|空気圧源|空気/, rowNot: /oil-?air|オイルエア潤滑油吐出/,
+    // the spec table's air supply row first; the installation chapter's shop air, compressor and regulator pressures after it
+    row: /air pres|air supply|air source|空気圧源|空気|エア|regulator|レギュレータ|compressor|コンプレッサ/,
+    rowNot: /oil-?air|オイルエア潤滑油吐出|flow volume|必要流量|recommended compressed|推奨エア/,
+    prefer: [/air pressure supply|空気圧源/, /shop air|工場エア/, /compressor|コンプレッサ/], avoid: /optional units|オプション機器/,
   },
   {
     id: 'rapid', en: 'rapid traverse', ja: '早送り速度',
@@ -415,8 +586,11 @@ export const MANUAL_CONCEPTS: Concept[] = [
   },
   {
     id: 'power', en: 'power supply', ja: '電源', q: /kva|power|electric|電源|所要動力|電力|電気/, qNot: /air|エア|空気/,
-    row: /電源|power supply|power require|所要動力源?|所要電力/, rowNot: /空気|air|油圧|hydraul/,
-    prefer: [/power supply|電源/],
+    row: /電源|power supply|power require|所要動力源?|所要電力/,
+    // the voltage, cable, transformer and fluctuation rows of the installation chapter and the NC unit's 24 V supply are other specs
+    rowNot: /空気|air|油圧|hydraul|cable|電線|断面積|transformer|トランス|fluctuat|変動|\(standard\)|\(標準\)|nc specifications|nc装置仕様|control unit/,
+    // the spec table's row first; the installation chapter's kVA per spindle motor combination after it
+    prefer: [/power supply|電源/], avoid: /installation conditions|設置条件/,
   },
   {
     id: 'stations', en: 'number of tool stations', ja: '工具取付本数',
@@ -425,8 +599,10 @@ export const MANUAL_CONCEPTS: Concept[] = [
     prefer: [/取付本数|取り付け本数|tool stations|mounting/], avoid: /回転工具|rotary|live|milling/,
   },
   {
-    id: 'nc', en: 'NC unit', ja: 'NC装置', q: /\bnc\b|\bcnc\b|control|fanuc|制御装置|nc装置/, row: /nc unit|制御装置|control unit|control device|nc装置|\bcnc\b/,
-    rowNot: /weight|mass|質量|重量|含む|incl/, // "Weight (including NC unit)" is a weight
+    id: 'nc', en: 'NC unit', ja: 'NC装置', q: /\bnc\b|\bcnc\b|control|fanuc|制御装置|nc装置|コントローラ/,
+    // the spec table's NC unit row, or the NC specifications' "System" / 「装置名」 (the model)
+    row: /nc unit|制御装置|control unit|control device|(^|› ?)nc装置$|\bcnc\b|^nc specifications › system$|^nc装置仕様 ?› ?装置名$/,
+    rowNot: /weight|mass|質量|重量|含む|incl|power supply|電源|environment|環境/, // "Weight (including NC unit)" is a weight
   },
   {
     id: 'sub', en: 'sub spindle', ja: 'サブ主軸', q: /sub ?spindle|r-?spindle|背面主軸|右側?の?主軸|サブ|又兵衛|mata|第2主軸|second spindle/,
@@ -474,7 +650,9 @@ const QGENERIC = new Set(
     'overall total standard type types model models machine machines lathe lathes unit units axis axes range level amount ' +
     'requirement requirements required require supply source sources capacity capacities possible available allowable ' +
     'mm cm m in inch inches ft l liter liters litre litres gal gallon gallons kg lb lbs ton tons kw hp kva rpm min sec mpa deg degree degrees pcs hz ' +
-    'bed dia diameter main mounting option optional').split(' '),
+    'bed dia diameter main mounting option optional ' +
+    // units and requirement words of the installation conditions ("200 V", "limit", "recommended")
+    'v vac volt volts amp amps ampere amperes kpa g limit limits permissible recommended condition conditions').split(' '),
 );
 // Soft words: not required, but a row that has them ranks higher ("coolant pump capacity" = the pump's delivery)
 const QSOFT: Record<string, string> = {
@@ -518,6 +696,15 @@ const SYNW: Record<string, string> = {
   workpiece: 'workpiece work ワーク', work: 'work ワーク', part: 'workpiece work turning ワーク',
   // an air "consumption" is the air supply the manuals list (NL/min); a slideway lube is the lubrication unit
   consumption: 'consumption 消費 supply 空気圧源 requirement', consume: 'consumption 消費 supply 空気圧源', slideway: 'slideway 摺動 lubricat 潤滑',
+  // the installation and NC chapters
+  compressor: 'compressor コンプレッサ', shop: 'shop 工場', factory: 'shop 工場', regulator: 'regulator レギュレータ', connection: 'connection 接続',
+  resistance: 'resistance 抵抗', earth: 'earth ground grounding 接地 アース', ground: 'ground earth grounding 接地 アース', grounding: 'ground earth grounding 接地 アース',
+  cable: 'cable 電線 電源線 ケーブル', wire: 'cable wire 電線 電源線', wiring: 'cable 電線 電源線', breaker: 'breaker ブレーカ', fuse: 'fuse ヒューズ',
+  humidity: 'humidity 湿度', temperature: 'temperature 温度', ambient: 'ambient 周囲', vibration: 'vibration 振動', soil: 'soil 地耐力', foundation: 'foundation 基礎 地耐力',
+  current: 'current 電流', amperage: 'current 電流', transformer: 'transformer トランス', fluctuation: 'fluctuation 変動', dew: 'dew 露点', particle: 'particle 粒子',
+  display: 'display 表示 画面 hmi screen', screen: 'display screen 表示 画面', monitor: 'display 表示 画面', keyboard: 'keyboard 操作部 キーボード',
+  program: 'program プログラム', memory: 'memory storage 記憶', storage: 'storage 記憶', interface: 'interface インタフェース 入出力', ethernet: 'ethernet interface 入出力', usb: 'usb interface 入出力',
+  encoder: 'encoder 検出器', controlled: 'controlled 制御', simultaneous: 'simultaneous 同時', simultaneously: 'simultaneous 同時', combination: 'combination 組み合わせ 組合せ',
   installation: 'installation 設置 floor 床面積 footprint', screw: 'screw ネジ 送ネジ', ball: 'ball ボール 送ネジ', lock: 'lock ロック', brake: 'brake braking 制動', braking: 'brake braking 制動',
 };
 // Japanese words -> what a row (Japanese, or English for an English-only manual) may call them
@@ -543,6 +730,13 @@ const JA_DICT: Record<string, string> = {
   消費: 'consumption 消費 supply 空気圧源 源', 消費量: 'consumption 消費 supply 空気圧源 源',
   設置: 'installation 設置 floor 床面積', 寸法: 'dimension 寸法 floor 床面積', 設置寸法: 'floor 床面積 設置 寸法', 幅: 'width 幅 floor 床面積', 奥行: 'depth 奥行 floor 床面積',
   角: 'square 角', コンベア: 'conveyor コンベア', チップ: 'chip チップ 切粉', 摺動: 'slide slideway 摺動',
+  // the installation and NC chapters
+  温度: 'temperature 温度', 湿度: 'humidity 湿度', 振動: 'vibration 振動', 地耐力: 'soil bearing 地耐力', 基礎: 'foundation 基礎 地耐力',
+  接地: 'ground earth grounding 接地 アース', アース: 'ground earth grounding 接地 アース', 抵抗: 'resistance 抵抗', 電流: 'current 電流', ブレーカ: 'breaker ブレーカ', ヒューズ: 'fuse ヒューズ',
+  電線: 'cable 電線 電源線 断面積', 電源線: 'cable 電線 電源線 断面積', ケーブル: 'cable 電線 電源線 ケーブル', 太さ: 'cross-section 断面積 太さ', 断面積: 'cross-section 断面積',
+  電圧: 'voltage 電圧', トランス: 'transformer トランス', コンプレッサ: 'compressor コンプレッサ', 流量: 'flow 流量', 元圧: 'shop 工場エア 供給圧 元圧', レギュレータ: 'regulator レギュレータ',
+  露点: 'dew 露点', 表示部: 'display 表示部', 表示器: 'display 表示部 表示器', 画面: 'display 表示部 画面', 操作パネル: 'operation panel 操作パネル', プログラム: 'program プログラム',
+  入出力: 'interface i/o 入出力', 検出器: 'encoder 検出器',
 };
 // keys as the folded text spells them (送りネジ -> 送ネジ, 振り径 -> 振径)
 for (const k of Object.keys(JA_DICT)) {
@@ -554,7 +748,7 @@ const JA_KEYS = Object.keys(JA_DICT).sort((a, b) => b.length - a.length);
 const JA_DROP =
   /(を)?教えて(ください|下さい|くれ|ほしい)?|について|って(何|なに)?|とは|(何|なん|いくつ|どれ|どのくらい|どれくらい|どの程度|どんな|どういう)(mm|kg|kva|kw|本|個|度|ミリ|キロ)?|でしょうか|ですか|ますか|ません|ます|です|ください|下さい|知りたい|ありますか|ある|あり|できる|できます|可能|対応|使える|ほど|くらい|ぐらい|(の)?場合|のとき|(は)?標準|オプション/g;
 const JA_GENERIC =
-  /最高|最大|最小|最も|容量|作業能力|能力|仕様|機械|本機|マシン|数値|値|スペック|サイズ|大きさ|種類|形式|形状|タイプ|一覧|全体|標準|ベッド上|所要|の場合/g;
+  /最高|最大|最小|最も|容量|作業能力|能力|仕様|機械|本機|マシン|数値|値|スペック|サイズ|大きさ|種類|形式|型式|形状|タイプ|一覧|全体|標準|ベッド上|所要|の場合|許容値|許容|上限|下限|条件|推奨|必要/g;
 const JA_PARTICLE = /[のはをがにでとやもへ]|まで|から|より/;
 
 // Qualifiers naming a unit of the machine: the answer must be that unit's row ("lower turret", "ATC", "sub spindle")
@@ -629,6 +823,9 @@ function jaTest(seg: string): (d: CovDoc) => boolean {
   return (d) => own.some((a) => hasAlt(d, a)) || (ok && parts.length > 1 && parts.every((p) => p.some((a) => hasAlt(d, a))));
 }
 
+/** An axis that names a spec (edition) of the machine: "Y-axis spec", 「Y軸仕様」. */
+const EDITION_AXIS = /(?<![a-z0-9])[xyzbc][1-3]?\s*-?\s*(ax[ie]s|軸)?\s*-?\s*(spec(ification)?s?\b|仕様|type\b|version\b)/g;
+
 const altCache = new Map<RegExp, RegExp[]>();
 /** The top-level alternatives of a pattern, each as a global pattern. */
 function alternatives(re: RegExp): RegExp[] {
@@ -688,8 +885,8 @@ export function queryTerms(q: string, concept: Concept | null): Term[] {
       blank(m.index, m.index + m[0].length);
     }
   }
-  // axis letters: the row must be about one of them (X, Z2, B1 ...)
-  const axes = axesOf(text0);
+  // axis letters: the row must be about one of them (X, Z2, B1 ...); "Y-axis spec" / 「Y軸仕様」 names an edition, not an axis
+  const axes = axesOf(text0.replace(EDITION_AXIS, ' '));
   if (axes.length) out.push({ src: axes.join('/').toUpperCase(), test: (d) => axisMatch(axes, d.axes), byConcept: false, explains: () => false });
   for (const m of text.matchAll(/(?<![a-z0-9])[xyzbc][1-3]?(?![a-z0-9])\s*(-?\s?ax[ie]s|軸)?/g)) blank(m.index, m.index + m[0].length);
   for (const m of text.matchAll(JA_DROP)) blank(m.index, m.index + m[0].length);
@@ -851,6 +1048,7 @@ export interface Hit {
   quals?: string[]; // qualifiers of the row the question did not ask for (lock, clamp, max/min, push/pull): never the answer
   soft?: number; // how many of the question's soft words ("type", "option", "max") the row says
   extra?: number; // words of the label (outside brackets) the question did not ask for, an axis the question did not name included
+  alt?: boolean; // a row of the concept's alt (the NC unit's own limits for an installation question): beside the answer, never it
 }
 
 const lk = (s: string) => N(s).replace(/[\s\-‐]+/g, '').toLowerCase();
@@ -990,11 +1188,11 @@ export class SpecIndex {
       const key = hitKey(r);
       const list = items.get(key);
       if (list) list.push(r); else items.set(key, [r]);
-      if (!isGenerated(r)) this.manual.add(r.model);
+      if (!isGenerated(r) && !isChapterRow(r)) this.manual.add(r.model);
     }
     // the manuals' languages; a machine with no manual: the languages of its catalog rows
     for (const r of rows) {
-      if (this.manual.has(r.model) ? isGenerated(r) : isCfgRow(r)) continue;
+      if (this.manual.has(r.model) ? isGenerated(r) || isChapterRow(r) : isCfgRow(r)) continue;
       const ls = this.langsOf.get(r.model) ?? new Set<string>();
       ls.add(r.lang);
       this.langsOf.set(r.model, ls);
@@ -1052,9 +1250,19 @@ export class SpecIndex {
     return this.langsOf.get(model) ?? new Set();
   }
 
-  /** Does the table have rows read from this machine's manual (not only configuration and catalog rows)? */
+  /** Does the table have rows read from this machine's manual spec table (not only configuration, catalog and installation or NC chapter rows)? */
   hasManual(model: string): boolean {
     return this.manual.has(model);
+  }
+
+  /** Does the machine have a row of this concept? */
+  hasConceptRows(model: string, c: Concept): boolean {
+    return this.docs.some((d) => d.model === model && !d.cfg && this.isConcept(c, d));
+  }
+
+  /** Does the machine have rows in one of these groups (the installation conditions, the NC specifications)? */
+  hasGroup(model: string, groups: string[]): boolean {
+    return this.docs.some((d) => d.model === model && groups.includes(d.first.group));
   }
 
   /** The machine's configuration rows as hits, in table order, both languages. */
@@ -1170,7 +1378,15 @@ export class SpecIndex {
       const gi = d.text;
       const isC = concept ? this.isConcept(concept, d) && (!axes.length || axisMatch(axes, d.axes)) : false;
       // the answer gate: which of the question's terms this row does not say
-      const miss = terms.filter((t) => !t.soft && !(isC && t.byConcept) && !t.test(d)).map((t) => t.src);
+      let missT = terms.filter((t) => !t.soft && !(isC && t.byConcept) && !t.test(d));
+      if (isC && concept?.valueCovers && missT.length) {
+        // "lower turret" on "Simultaneously controlled axes: Upper turret: 3 axes / Lower turret: 4 axes"
+        const vt = cnorm(d.rows.map((r) => `${r.option} ${r.value} ${r.remarks}`).join(' '));
+        const vd = { ctext: vt, ctoks: new Set((vt.match(/[a-z0-9]+/g) ?? []).map(stem)), axes: [] };
+        missT = missT.filter((t) => !t.test(vd));
+      }
+      const miss = missT.map((t) => t.src);
+      const isAlt = !isC && !!concept?.alt && this.isConcept(CONCEPT_BY_ID[concept.alt], d);
       const need = terms.filter((t) => !t.soft).length;
       // a word no label says but the row's written value does ("Chip conveyor … Option" in a weight row): a better choice, still no answer
       const vdoc = { ctext: d.vtext, ctoks: new Set(d.vtext.match(/[a-z0-9]+/g) ?? []), axes: [] };
@@ -1216,7 +1432,7 @@ export class SpecIndex {
         s -= 1.5 * Math.min(4, nb) + xp;
       }
       s -= 200 * miss.length; // more than a concept's bonus: a row that covers the question beats one that does not
-      out.push({ key: d.key, score: s, model: d.model, rows: d.rows, concept: isC, miss, xp, extra: nb, quals, soft: softN });
+      out.push({ key: d.key, score: s, model: d.model, rows: d.rows, concept: isC, miss, xp, extra: nb, quals, soft: softN, alt: isAlt });
     }
     const ord = new Map(this.docs.map((d) => [d.key, d.order]));
     out.sort((a, b) => b.score - a.score || ord.get(a.key)! - ord.get(b.key)!);
@@ -1431,6 +1647,24 @@ export function cfgAnswer(index: SpecIndex, machine: Detected, concept: Concept,
   return { ...base, concept, state: 'answer', main: main.slice(0, 8), hits: [...main, ...others], variants, sameIn, others: others.slice(0, 4), notes };
 }
 
+/**
+ * The option lines a question picks: the voltage it names ("200V", 「400Vでの」) or, for the spindle–motor combinations,
+ * the spindle size ("φ65", "65 mm", "65"). null when it names neither.
+ */
+export function optionPicker(q: string, dia: boolean): ((option: string) => boolean) | null {
+  const s = norm(q);
+  const v = /(?<![\d.])(\d{3})\s*(v|vac|volts?|ボルト)(?![a-z])/.exec(s);
+  if (v) {
+    const re = new RegExp(`(^|[^\\d.])${v[1]}\\s*v(?![a-z])`, 'i');
+    return (o) => re.test(o);
+  }
+  if (!dia) return null;
+  const d = /[φϕø∅]\s*(\d{2,3})(?!\d)/.exec(s) ?? /(?<![\d./])(\d{2,3})\s*(mm|ミリ)/.exec(s) ?? /(?<![\d./φ])(\d{2,3})(?![\d./]|\s*(kw|kva|v\b|a\b|%|min))/.exec(s);
+  if (!d) return null;
+  const re = new RegExp(`[φϕø∅]\\s*${d[1]}(?!\\d)`, 'i');
+  return (o) => re.test(o);
+}
+
 export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null) {
   return (q: string, opts: AskOptions | number = {}): Answer => {
     const o: AskOptions = typeof opts === 'number' ? { k: opts } : opts;
@@ -1451,6 +1685,13 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
       const c = cfgAnswer(index, machine, concept, rest, q, { ...base, concept });
       if (c === 'fallback') concept = CONCEPT_BY_ID[concept.fallback!];
       else if (c) return c;
+    }
+    // a manual concept the machine has no row of: its fallback ("spindle–motor combination" -> the spindle motor rows)
+    // (the words of the concept asked for still count as said by the fallback's rows: "compressor" on the air supply row)
+    let asked: Concept | null = null;
+    if (concept && !concept.config && concept.fallback && machine && !multi && !index.hasConceptRows(machine.name, concept)) {
+      asked = concept;
+      concept = CONCEPT_BY_ID[concept.fallback];
     }
     const axes = concept?.axes ? axesOf(rest) : [];
     base.concept = concept;
@@ -1494,7 +1735,7 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
     const noManual = !index.hasManual(machine.name);
     const finish = (x: Answer): Answer => (noManual && x.state !== 'answer' ? { ...x, state: 'no-table' } : x);
 
-    const terms = queryTerms(rest, concept);
+    const terms = queryTerms(rest, concept && asked ? { ...concept, q: new RegExp(`${concept.q.source}|${asked.q.source}`) } : concept);
     const scored = index.score(rest, machine.name, concept, qLang, terms);
     let ranked = dedupe(scored, qLang);
 
@@ -1518,6 +1759,11 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
         const cf = concept.id === 'tailstock' ? CONCEPT_BY_ID.cfg_tailstock : null;
         const c = cf && !cf.qNot?.test(norm(rest)) ? cfgAnswer(index, machine, cf, rest, q, { ...base, concept: cf }) : null;
         if (c && c !== 'fallback' && c.state === 'answer') return c;
+        // no installation row, but the NC unit's own limit: offered as a choice, never as the answer
+        if (concept.alt && scored.some((h) => h.alt)) {
+          const alts = ranked.filter((h) => h.alt);
+          return finish({ ...res, state: 'not-sure', hits: [...alts, ...ranked.filter((h) => !h.alt)].slice(0, k) });
+        }
         return finish({ ...res, state: 'no-row' });
       }
       if (!ranked.length) return finish({ ...res, state: 'nothing' });
@@ -1527,6 +1773,10 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
       if (t.miss?.length) return finish({ ...res, state: 'not-sure', missing: terms.filter((x) => t.miss!.includes(x.src) && !index.says(machine.name, x)).map((x) => x.src) });
       // ... and no qualifier the question did not ask for ("spindle lock braking torque" for "spindle torque")
       if (t.quals?.length) return finish({ ...res, state: 'not-sure', unasked: qualifierWords(`${t.rows[0].group} ${t.rows[0].item}`, t.quals) });
+      // a concept asked, and the top row is not one of its rows: it says only the unit the question named ("R-spindle"
+      // in "kVA without R-spindle"), never the spec asked for
+      if (concept && !t.concept && terms.some((x) => !x.soft) && terms.filter((x) => !x.soft).every((x) => x.qual))
+        return finish({ ...res, state: 'not-sure', hits: [...ranked.filter((h) => h.concept), ...ranked.filter((h) => !h.concept)].slice(0, k) });
       if (!concept || !t.concept) {
         // No concept: trust the keyword match only when it is clear. A rival is another row that also covers
         // the question but gives a different value (the same value in another unit or manual is no rival).
@@ -1594,7 +1844,18 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
     const rest2 = ranked.filter((h) => !shown.has(h.key));
     const need = terms.filter((x) => !x.soft).length;
     // Other rows worth showing: the concept's rows, or rows that say at least one of the question's words
-    const others = rest2.filter((h) => (top.concept ? h.concept : false) || (need > 0 && (h.miss?.length ?? 0) < need) || (!need && h.score > 0)).slice(0, 4);
-    return finish({ ...res, state: 'answer', main, variants, sameIn, hits: [top, ...rest2].slice(0, k), others });
+    // (an installation answer: the NC unit's own limit of the same kind first, so it is not missed)
+    const others = rest2
+      .filter((h) => (top.concept ? h.concept || h.alt : false) || (need > 0 && (h.miss?.length ?? 0) < need) || (!need && h.score > 0))
+      .sort((a, b) => Number(!!b.alt && !b.miss?.length) - Number(!!a.alt && !a.miss?.length))
+      .slice(0, 4);
+    // the voltage or spindle size the question names picks the option lines ("200 V" of the current per voltage)
+    const pick = concept?.narrow ? optionPicker(rest, concept.id === 'comb') : null;
+    const nar = (h: Hit): Hit => {
+      if (!pick) return h;
+      const rows = h.rows.filter((r) => pick(N(r.option)));
+      return rows.length ? { ...h, rows } : h;
+    };
+    return finish({ ...res, state: 'answer', main: main.map(nar), variants: variants.map((v) => ({ ...v, hits: v.hits.map(nar) })), sameIn, hits: [top, ...rest2].slice(0, k), others });
   };
 }

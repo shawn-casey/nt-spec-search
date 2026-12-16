@@ -37,8 +37,8 @@ function MachineList({ e }: { e: Engine }) {
     <>
       <p className="lead machines-lead">
         {t(
-          `${withManual.length} machines have a manual spec table here; every machine also has its configuration (turrets, axes, tailstock, parts catchers) from the catalog and the Options Guide. Open one to see all its specs.`,
-          `${withManual.length} 機種の取説の仕様表を収録しています。全機種に、カタログとオプション説明書による機械構成（タレット、軸、テールストック、パーツキャッチャ）もあります。機種を開くと全仕様を表示します。`,
+          `${withManual.length} machines have a manual spec table here, with the NC specifications and installation conditions where their manuals give them; every machine also has its configuration (turrets, axes, tailstock, parts catchers) from the catalog and the Options Guide. Open one to see all its specs.`,
+          `${withManual.length} 機種の取説の仕様表を収録しています（取説にあればNC装置仕様と設置条件も）。全機種に、カタログとオプション説明書による機械構成（タレット、軸、テールストック、パーツキャッチャ）もあります。機種を開くと全仕様を表示します。`,
         )}
       </p>
       <ul className="machine-list">
@@ -65,7 +65,7 @@ function MachineList({ e }: { e: Engine }) {
       </ul>
       {noTable.length > 0 && (
         <p className="small muted machine-missing">
-          {t(`No manual spec table here yet (configuration and catalog figures only): ${noTable.join(', ')}.`, `取説の仕様表が未収録の機種（機械構成とカタログ値のみ）：${noTable.join('、')}。`)}
+          {t(`No manual spec table here yet (configuration and catalog figures; some also the installation conditions of their manual): ${noTable.join(', ')}.`, `取説の仕様表が未収録の機種（機械構成とカタログ値。一部は取説の設置条件も）：${noTable.join('、')}。`)}
         </p>
       )}
     </>

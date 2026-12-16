@@ -1,7 +1,7 @@
 /**
  * Change sheets: the everyday way to update the spec table.
  *
- * Instead of editing the whole 9,000-row table, staff fill a small Excel file (sheet "Changes"),
+ * Instead of editing the whole 13,000-row table, staff fill a small Excel file (sheet "Changes"),
  * one row per change:
  *   Change  a value of an existing row (found by ID, or by Machine + Language + Item + Option + Document)
  *   Add     a new row (Machine, Language, Item, Value, Document and Page are required)

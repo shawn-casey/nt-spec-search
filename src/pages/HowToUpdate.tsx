@@ -92,7 +92,7 @@ export default function HowToUpdate() {
 
         <p className="callout callout-danger howto-rule">
           <strong>{t('Never edit the master Excel by hand.', 'マスターのExcelは直接編集しないでください。')}</strong>{' '}
-          {t('It has 9,000+ rows and is easy to break. Spec Search makes a new master for you after every publish.', '9,000行以上あり、壊れやすいためです。公開するたびに Spec Search が新しいマスターを作ります。')}
+          {t('It has 13,000+ rows and is easy to break. Spec Search makes a new master for you after every publish.', '13,000行以上あり、壊れやすいためです。公開するたびに Spec Search が新しいマスターを作ります。')}
         </p>
 
         <section className="howto-sec" id="howto-folders">

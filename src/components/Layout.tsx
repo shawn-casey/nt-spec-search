@@ -132,8 +132,8 @@ export default function Layout() {
         <div className="wrap foot-row">
           <p>
             {t(
-              'Spec Search: the spec tables of the Nakamura-Tome customer manuals, for Nakamura-Tome staff.',
-              '仕様検索：中村留のお客様向け取扱説明書の仕様表を調べる社内向けサイトです。',
+              'Spec Search: the spec tables, NC specifications and installation conditions of the Nakamura-Tome customer manuals, for Nakamura-Tome staff.',
+              '仕様検索：中村留のお客様向け取扱説明書の仕様表・NC装置仕様・設置条件を調べる社内向けサイトです。',
             )}
           </p>
           <a href={LEARNING_CENTER_URL} target="_blank" rel="noreferrer">
