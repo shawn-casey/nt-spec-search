@@ -57,9 +57,9 @@ export default function Layout() {
     window.scrollTo({ top: 0 });
   }, [pathname]);
 
-  // Update data asks for the editor password itself.
-  const showPage = lock === 'open' || pathname === '/update';
-  // Search and Machines are for everyone; the two editor pages sit apart at the end of the bar.
+  // The editor pages ask for the editor password themselves.
+  const showPage = lock === 'open' || pathname === '/update' || pathname === '/manual-differences';
+  // Search and Machines are for everyone; the editor pages sit apart at the end of the bar.
   const nav = [
     { to: '/', label: t('Search', '検索'), end: true },
     { to: '/machines', label: t('Machines', '機種一覧') },
@@ -67,6 +67,7 @@ export default function Layout() {
   const editorNav = [
     { to: '/update', label: t('Update data', 'データ更新') },
     { to: '/how-to-update', label: t('How to update', '更新手順') },
+    { to: '/manual-differences', label: t('Manual differences', '取説の相違点') },
   ];
   const tab = (n: { to: string; label: string; end?: boolean }) => (
     <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'active' : undefined)}>

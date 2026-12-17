@@ -3,6 +3,7 @@ import { HashRouter, MemoryRouter, Route, Routes, useSearchParams } from 'react-
 import Layout from './components/Layout';
 import { t, useLang } from './i18n';
 import HowToUpdate from './pages/HowToUpdate';
+import ManualDiffs from './pages/ManualDiffs';
 import Machines, { MachinePage } from './pages/Machines';
 import SpecAdmin from './pages/SpecAdmin';
 import SpecSearch from './pages/SpecSearch';
@@ -51,6 +52,7 @@ export default function App() {
           <Route path="/machines/:name" element={<MachinePage />} />
           <Route path="/update" element={<SpecAdmin />} />
           <Route path="/how-to-update" element={<HowToUpdate />} />
+          <Route path="/manual-differences" element={<ManualDiffs />} />
           <Route path="*" element={<SearchPage />} />
         </Route>
       </Routes>

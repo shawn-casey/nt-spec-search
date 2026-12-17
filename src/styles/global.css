@@ -326,7 +326,7 @@ select.search { padding-right: 8px; }
   .lang-switch button + button { border-left: 0; }
   .head-logout { height: 28px; padding: 0 8px; font-size: 12px; }
   /* Phones: all four tabs stay on screen in equal columns, never folded behind a menu button */
-  .nav .nav-inner { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; }
+  .nav .nav-inner { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; }
   .nav-group { display: contents; }
   .nav-group:first-child { margin-left: 0; }
   .nav-editor { border: 0; padding: 0; margin: 0; }
@@ -814,4 +814,45 @@ h2.spec-item { font-size: 21px; line-height: 1.4; margin: 0 0 14px; }
   .howto-toc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   .howto-toc button { background: none; border: 0; padding: 4px 0; text-align: left; font: 600 14px/1.4 var(--font-body); color: var(--ink-2); cursor: pointer; }
   .howto-toc button:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+}
+
+/* ==========================================================================
+   Manual differences (editors): English vs Japanese manual, side by side
+   ========================================================================== */
+.diff-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
+.diff-count { font-weight: 700; color: var(--ink); }
+.diff-scroll { overflow-x: auto; }
+.diff-table { min-width: 860px; }
+.diff-table th:nth-child(4), .diff-table th:nth-child(5) { width: 30%; }
+.diff-table .diff-n { width: 1%; color: var(--ink-3); text-align: right; white-space: nowrap; }
+.diff-table .diff-machine { font-weight: 700; white-space: nowrap; }
+.diff-item > span { display: block; }
+.diff-item-name { font-weight: 600; color: var(--ink); }
+.diff-where { font-size: 13px; color: var(--ink-3); }
+.diff-note { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.diff-values { list-style: none; margin: 0; padding: 0; }
+.diff-values li + li { margin-top: 4px; }
+.diff-values strong { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.diff-label { color: var(--ink-2); }
+.diff-remark { font-size: 13px; color: var(--ink-3); }
+.diff-src { margin-top: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.diff-foot { margin-top: 10px; }
+/* Phones: one card per difference, each manual labelled */
+@media (max-width: 720px) {
+  .diff-scroll { overflow: visible; }
+  .diff-table { min-width: 0; border: 0; background: none; }
+  .diff-table thead { display: none; }
+  .diff-table, .diff-table tbody, .diff-table td { display: block; }
+  .diff-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; margin: 0 0 10px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); }
+  .diff-table td, .diff-table tbody tr:first-child > * { padding: 0; border: 0; }
+  .diff-table .diff-n { width: auto; text-align: left; }
+  .diff-table .diff-item { grid-column: 1 / -1; margin-top: 6px; }
+  .diff-table tbody tr > td.diff-side { grid-column: 1 / -1; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .diff-side::before { content: attr(data-label); display: block; margin-bottom: 4px; font: 700 12px/1.3 var(--font-body); color: var(--ink-3); }
+  .diff-src { white-space: normal; }
+}
+@media print {
+  .diff-table { min-width: 0; font-size: 11px; }
+  .diff-table tr { break-inside: avoid; }
+  .manual-diffs .page-head { padding-top: 0; }
 }

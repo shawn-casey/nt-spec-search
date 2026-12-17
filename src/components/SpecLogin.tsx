@@ -34,7 +34,7 @@ export default function SpecLogin({ editor = false, onDone }: { editor?: boolean
       </h2>
       <p className="small muted">
         {editor
-          ? t('Enter the editor password to update the spec table.', '仕様表を更新するには編集用パスワードを入力してください。')
+          ? t('This page is for editors. Enter the editor password.', 'このページは編集担当向けです。編集用パスワードを入力してください。')
           : t('Enter the shared password. This browser will remember it for 30 days.', '共有パスワードを入力してください。このブラウザでは30日間保存されます。')}
       </p>
       <div className="spec-login-row">
