@@ -942,6 +942,20 @@ export default function SpecSearch() {
 
       {e && answer?.state === 'no-table' && <NoTable name={answer.machine!.name} installation={e.index.hasGroup(answer.machine!.name, INSTALL_GROUPS)} />}
 
+      {e && answer?.state === 'no-edition' && (
+        <div className="callout callout-caution spec-norow" role="status">
+          <p className="callout-title">
+            <strong>{t(`No ${answer.edition} data here.`, `${answer.edition} のデータはまだ収録されていません。`)}</strong>
+          </p>
+          <p className="small">
+            {t(
+              `The table covers the ${m} only; the ${answer.edition} spec differs, so its values are not shown. Check the internal spec sheets or ask the engineering/technical team.`,
+              `収録しているのは ${m} のみです。${answer.edition} は仕様が異なるため、値は表示しません。社内仕様書をご確認いただくか、技術部門にお問い合わせください。`,
+            )}
+          </p>
+        </div>
+      )}
+
       {e && answer?.state === 'no-row' && (
         <div className="callout callout-caution spec-norow" role="status">
           <p className="callout-title">

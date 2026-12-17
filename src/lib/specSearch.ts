@@ -1073,7 +1073,7 @@ interface Doc {
   vtext: string; // the row's written values and notes ("Chip conveyor", "Option"): only to order the choices, never to answer
 }
 
-export type State = 'answer' | 'not-sure' | 'no-row' | 'nothing' | 'no-machine' | 'no-table' | 'cross' | 'cross-unsupported';
+export type State = 'answer' | 'not-sure' | 'no-row' | 'nothing' | 'no-machine' | 'no-table' | 'no-edition' | 'cross' | 'cross-unsupported';
 
 export interface Variant {
   edition: string;
@@ -1103,6 +1103,7 @@ export interface Answer {
   unasked: string[]; // not-sure: the words of the matching row that make it another spec ("lock", "braking")
   others: Hit[]; // answer: the other candidates worth showing (they say at least one of the question's words)
   notes?: { en: string; ja: string }[]; // configuration answers: what the question assumed that the machine does not have
+  edition?: string; // no-edition: the spec the question names that the table has no rows for ("NT-Flex+")
 }
 
 /** Column labels for a row (see SpecIndex.columnLabels); lang: the language the labels are written in. */
@@ -1163,6 +1164,11 @@ export class SpecIndex {
   private manual = new Set<string>(); // machines with rows read from a manual (not only generated rows)
   /** The row's label in the other language: its twin's, or the one other machines use for the same label ('' if none). */
   otherLabel: (r: SpecRow) => string = () => '';
+
+  /** Every edition label in a machine's rows ('' for the plain table). */
+  editions(model: string): string[] {
+    return [...new Set(this.docs.filter((d) => d.model === model).flatMap((d) => d.rows.map((r) => r.edition)))];
+  }
 
   constructor(rows: SpecRow[]) {
     // English<->Japanese label pairs learned from rows that have a matching row in the other language
@@ -1673,6 +1679,14 @@ export function makeAsk(index: SpecIndex, detect: (q: string) => Detected | null
     const machine = detect(q);
     const base: Answer = { state: 'nothing', machine, concept: null, axes: [], lang: qLang, hits: [], main: [], variants: [], sameIn: [], cross: [], crossMin: null, missing: [], unasked: [], others: [] };
     if (machine && !machine.inTable) return { ...base, state: 'no-table' };
+    // A '+' spec named ("NT-Flex+", "Flex plus") that the table has no rows for: never answer with the plain machine's rows.
+    if (machine) {
+      const nm = N(machine.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const tail = nm.split(/[- ]/).pop() ?? nm;
+      if (new RegExp(`(${nm}|${tail})\\s*(\\+|plus\\b|プラス)`, 'i').test(N(q)) && !index.editions(machine.name).some((e) => /\+|plus|プラス/i.test(e))) {
+        return { ...base, state: 'no-edition', edition: `${machine.name}+` };
+      }
+    }
     // A second machine named ("WT-150II vs WT-150V"): a question across machines, never one machine's row.
     const second = machine ? detect(stripModel(q, machine.name)) : null;
     const multi = !!second && second.name !== machine?.name;
