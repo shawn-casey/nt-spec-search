@@ -32,7 +32,7 @@ export interface SpecRow {
   conflictJa: string; // Japanese conflict note ('cj'), '' when the data has none
   xs: string; // extra column ('xs'), '' when absent
   updated: string; // date of the last staff edit ('upd'), '' when never edited
-  note?: string; // check note ('n'), e.g. "checked against the PDF on ..." for rows added from a change sheet
+  note?: string; // check note ('n'), e.g. "checked against the PDF on ..." for uploaded rows found on their page
 }
 
 export interface SpecData {

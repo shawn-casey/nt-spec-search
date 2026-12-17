@@ -1,9 +1,8 @@
 /**
  * The prompt staff give their company Claude with the current master Excel and a new manual. Claude
- * returns the complete master with the changes applied, and the file is uploaded on the Update data page
- * under "Replace the whole table", where every changed row is shown and checked before it goes live.
- * Shown with a Copy button on the How to update page, and written to the shared folder by
- * scripts/make-change-template.mjs. It is also what goes in the instructions of a Claude Project.
+ * returns the complete master with the changes applied, and the file is uploaded on the Update data page,
+ * where every changed row is shown and checked before it goes live. Shown with a Copy button on the
+ * How to update page. It is also what goes in the instructions of a Claude Project.
  */
 export const CLAUDE_PROMPT: { en: string; ja: string } = {
   en: `You are updating the master spec table of Nakamura-Tome Spec Search.

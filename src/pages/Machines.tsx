@@ -1,10 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { MODELS } from '../data/models';
 import { learningCenterPage } from '../data/specSite';
 import { t } from '../i18n';
-import { downloadMachineRows } from '../lib/excelFiles';
-import { fetchSpecs } from '../lib/specData';
 import { docKind } from '../lib/specSearch';
 import { MachineTable, WithEngine, type Engine } from './SpecSearch';
 import { docLabel } from './specSources';
@@ -83,28 +81,6 @@ export default function Machines() {
   );
 }
 
-/** This machine's rows as a change sheet (exact naming and IDs), for a change sheet. */
-function MachineRowsButton({ name }: { name: string }) {
-  const [busy, setBusy] = useState(false);
-  if (import.meta.env.VITE_SPECS_EMBED === '1') return null; // the offline copy may not have the site's current IDs
-  return (
-    <button
-      type="button"
-      className="btn btn-sm btn-secondary"
-      disabled={busy}
-      title={t('An Excel file in change-sheet form, with the IDs and exact names of this machine’s rows', 'この機種の行（IDと正確な表記）を変更シートの形式でExcelに書き出します')}
-      onClick={async () => {
-        setBusy(true);
-        const load = await fetchSpecs();
-        if (load.state === 'ok') await downloadMachineRows(load.data, name).catch(() => {});
-        setBusy(false);
-      }}
-    >
-      {t("Download this machine's rows", 'この機種の行をダウンロード')}
-    </button>
-  );
-}
-
 export function MachinePage() {
   const { name = '' } = useParams();
   const lang = t<Lang>('en', 'ja');
@@ -125,7 +101,6 @@ export function MachinePage() {
                       {t('Learning Center page', 'ラーニングセンターの機種ページ')}
                     </a>
                   )}
-                  <MachineRowsButton name={name} />
                 </div>
               </div>
               <MachineTable key={name} e={e} model={name} lang={lang} />

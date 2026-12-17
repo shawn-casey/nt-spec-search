@@ -1,12 +1,11 @@
 /**
- * "Replace the whole table": a complete master workbook uploaded on the Update data page, most often
- * the file the company's Claude returns after it was given the current master and a new manual.
+ * The updated Excel uploaded on the Update data page: the complete master workbook, most often the file
+ * the company's Claude returns after it was given the current master and a new manual.
  *
  * The file's own Check status, Last edited and Check note columns are never trusted: the site decides them.
  * - A row that is new, or whose content changed compared with the live table (any of machine, edition,
  *   language, group, item, option, value, unit, remarks, document, page), becomes "ed" with today's date.
- *   If it solidly passed the PDF check (pdfCheck.ts) it becomes "2x" with the check note instead, as in
- *   change sheets.
+ *   If it solidly passed the PDF check (pdfCheck.ts) it becomes "2x" with the check note instead.
  * - A row whose only change is its Check status keeps its live status; the change is listed as ignored.
  *   The one exception is a conflict: status "cf" is taken when the file also gives a conflict note.
  * - Rows that did not change keep their live status, date and check note.
@@ -15,8 +14,7 @@
  *   scripts/make-config-rows.mjs) keeps "cat": it says the value is not from a manual, so it can never
  *   pass for a checked manual value.
  */
-import type { RowCheckResult } from './changeSheet.ts';
-import { noPdfDoc } from './pdfCheck.ts';
+import { noPdfDoc, type RowCheckResult } from './pdfCheck.ts';
 import { CONTENT, diff, ensureIds, idNum, idOf, otherText, pdfCheckedNote, SHEET_COLS, toRecords, type Diff, type Rec, type SpecData } from './specSheet.ts';
 
 export interface IgnoredStatus {

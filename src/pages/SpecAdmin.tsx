@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom';
 import SpecLogin from '../components/SpecLogin';
 import { SPEC_SITE } from '../data/specSite';
 import { isJa, t } from '../i18n';
-import { applyChanges, CHANGE_SHEET, machinesOf, masterFileName, parseChangeSheet, type Applied, type ApplyResult, type ChangeNote, type ChangeRow, type RowCheckResult } from '../lib/changeSheet';
-import { downloadMachineRows, downloadMaster, downloadTemplate, localDate } from '../lib/excelFiles';
+import { downloadMaster, localDate, masterFileName } from '../lib/excelFiles';
 import { checkRow, docFromFileName, pdfFor, type PdfCheck, type PdfDoc } from '../lib/pdfCheck';
 import { fetchSpecs, fetchVersion, onSessionChange, publish, rememberedName, rememberName, rollback, session, specsChanged, versions, type VersionInfo } from '../lib/specData';
 import { compile, diff, parseSheet, readStamp, SHEET_COLS, toRecords, type Diff, type Rec, type SheetProblem, type SpecData } from '../lib/specSheet';
@@ -14,13 +13,7 @@ import { compileWhole, type WholeResult } from '../lib/wholeTable';
 const EMBED = import.meta.env.VITE_SPECS_EMBED === '1';
 const EMPTY: SpecData = { cols: [], rows: [] };
 
-type Sheet =
-  | { kind: 'idle' }
-  | { kind: 'reading'; name: string }
-  | { kind: 'problems'; name: string; problems: SheetProblem[]; notes: ChangeNote[] }
-  | { kind: 'preview'; name: string; result: ApplyResult; checks: Map<number, PdfCheck> };
-
-/** A whole-table upload: the parsed file. */
+/** The uploaded Excel, parsed. */
 type FullFile = { name: string; recs: Rec[]; stamp: number | null };
 
 type Full =
@@ -41,17 +34,7 @@ type Done = { v: VersionInfo; file: string; data: SpecData; note: string; rollba
 
 const fieldName = (k: string) => SHEET_COLS.find((c) => c.key === k)?.[isJa() ? 'ja' : 'en'] ?? k;
 const label = (r: Rec) => [r.l === 'ja' ? 'JA' : 'EN', r.e, r.g, r.i, r.o].filter(Boolean).join(' · ');
-const actionName = (a: Applied['action']) => (a === 'change' ? t('Change', '変更') : a === 'add' ? t('Add', '追加') : t('Remove', '削除'));
 const range = (from: number, to: number) => (from + 1 === to ? t(`version ${to}`, `版 ${to}`) : t(`versions ${from + 1}…${to}`, `版 ${from + 1}〜${to}`));
-
-async function readTable(file: File, sheet: string): Promise<unknown[][]> {
-  const { readSheet } = await import('read-excel-file/browser');
-  try {
-    return (await readSheet(file, sheet)) as unknown[][];
-  } catch {
-    return (await readSheet(file)) as unknown[][];
-  }
-}
 
 /** Every sheet of a workbook. */
 async function readSheets(file: File): Promise<{ sheet: string; data: unknown[][] }[]> {
@@ -97,7 +80,7 @@ function CheckSummary({ total, checks }: { total: string; checks: PdfCheck[] }) 
   );
 }
 
-/** The optional "Add the manual PDFs" step, for both flows. */
+/** The optional "Add the manual PDFs" step. */
 function PdfStep({ pdfs, busy, docs, disabled, onFiles, onDoc, notIn }: { pdfs: PdfDoc[]; busy: string; docs: string[]; disabled: boolean; onFiles: (f: File[]) => void; onDoc: (file: string, doc: string) => void; notIn: { en: string; ja: string } }) {
   return (
     <>
@@ -148,99 +131,6 @@ function PdfStep({ pdfs, busy, docs, disabled, onFiles, onDoc, notIn }: { pdfs: 
   );
 }
 
-/** The change sheet's rows, by machine: before -> after, with the PDF check. */
-function ChangePreview({ result, checks }: { result: ApplyResult; checks: Map<number, PdfCheck> }) {
-  const machines = [...new Set(result.applied.map((a) => a.machine))];
-  return (
-    <div className="spec-preview">
-      {machines.map((m) => {
-        const list = result.applied.filter((a) => a.machine === m);
-        const n = (k: Applied['action']) => list.filter((a) => a.action === k).length;
-        return (
-          <section key={m}>
-            <h4 className="pv-machine">
-              {m}{' '}
-              <span className="pv-counts">
-                {[n('change') && t(`${n('change')} changed`, `変更 ${n('change')}`), n('add') && t(`${n('add')} added`, `追加 ${n('add')}`), n('remove') && t(`${n('remove')} removed`, `削除 ${n('remove')}`)].filter(Boolean).join(' · ')}
-              </span>
-            </h4>
-            <table className="data-table spec-preview-table">
-              <thead>
-                <tr>
-                  <th scope="col" title={t('PDF check', 'PDF照合')}>
-                    PDF
-                  </th>
-                  <th scope="col">{t('Row', '行')}</th>
-                  <th scope="col">{t('Action', '操作')}</th>
-                  <th scope="col">{t('Spec', '仕様')}</th>
-                  <th scope="col">{t('Before → after', '変更前 → 変更後')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((a) => {
-                  const c = checks.get(a.row);
-                  const r = a.after ?? a.before!;
-                  return (
-                    <tr key={a.row} className={c?.mark === 'warn' ? 'is-warn' : undefined}>
-                      <td className="pv-mark">
-                        <Mark c={c} />
-                      </td>
-                      <td className="pv-row">
-                        <span className="pv-row-label">{t('Row', '行')} </span>
-                        {a.row}
-                      </td>
-                      <td className="pv-act">
-                        <span className={`spec-act is-${a.action}`}>{actionName(a.action)}</span>
-                        <span className="pv-id">{a.id}</span>
-                      </td>
-                      <td className="pv-spec">
-                        {label(r)}
-                        <div className="muted small">
-                          {r.d} p.{r.p}
-                        </div>
-                      </td>
-                      <td className="pv-diff">
-                        {a.action === 'change' &&
-                          a.fields.map((f) => (
-                            <div key={f} className="spec-diff-line">
-                              <span className="muted small">{fieldName(f)}</span> <del>{a.before![f] || '—'}</del> → <ins>{a.after![f] || '—'}</ins>
-                            </div>
-                          ))}
-                        {a.action === 'add' && (
-                          <>
-                            <ins>{r.v}</ins> {r.u}
-                            {r.r && <span className="muted small"> · {r.r}</span>}
-                            {a.after!.s === '2x' && <div className="muted small">{t('Checked against the PDF: marked as read twice (2x)', 'PDFと照合済み：2通りで読み取り（2x）として登録')}</div>}
-                          </>
-                        )}
-                        {a.action === 'remove' && (
-                          <>
-                            <del>{r.v}</del> {r.u}
-                          </>
-                        )}
-                        {c?.mark === 'warn' && <div className="spec-warn-text small">{t(c.why.en, c.why.ja)}</div>}
-                        {(a.why || a.by) && <div className="muted small">{[a.why, a.by].filter(Boolean).join(' — ')}</div>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </section>
-        );
-      })}
-      {result.touched.length > 0 && (
-        <p className="small muted">
-          {t(
-            `Also updated automatically: ${result.touched.length} row(s) in the other-language manual no longer count as "same in both manuals" (${result.touched.slice(0, 8).join(', ')}).`,
-            `自動で更新：他言語の取説の ${result.touched.length} 行は「両方の取説で同じ値」ではなくなります（${result.touched.slice(0, 8).join('、')}）。`,
-          )}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /** What the site sets a new or changed row to, and why. */
 function StatusNote({ r, c, fileS }: { r: Rec; c?: PdfCheck; fileS?: string }) {
   return (
@@ -261,7 +151,7 @@ const shownChanged = (d: Diff, whole: WholeResult | null) => {
   return d.changed.filter((c) => !(touched.has(c.after.id) && c.fields.length === 1 && c.fields[0] === 's'));
 };
 
-/** A whole-table upload compared with the live table. */
+/** The uploaded Excel compared with the live table. */
 function DiffList({ d, whole, checks }: { d: Diff; whole: WholeResult | null; checks: Map<string, PdfCheck> }) {
   const MAX = 150;
   const changed = shownChanged(d, whole);
@@ -431,7 +321,7 @@ function StaleBox({ stale, undoOk, setUndoOk }: { stale: Stale; undoOk: boolean;
           </ul>
           {stale.undos.length > 100 && <p>{t(`…and ${stale.undos.length - 100} more.`, `…ほか ${stale.undos.length - 100} 件。`)}</p>}
           <p className="small">
-            {t('Usually this means the file was made from an old master. Download the current master and make the changes again from it.', '多くの場合、古いマスターから作られたファイルです。現在のマスターをダウンロードし、そこから変更を作り直してください。')}
+            {t('Usually this means Claude was given an old Excel. Download the current Excel in step 1 and ask Claude again.', '多くの場合、Claude に古いExcelを渡しています。手順1で現在のExcelをダウンロードし、Claude にもう一度頼んでください。')}
           </p>
         </div>
         <label className="spec-anyway spec-undo-ok">
@@ -474,7 +364,7 @@ function StaleBox({ stale, undoOk, setUndoOk }: { stale: Stale; undoOk: boolean;
   );
 }
 
-function Problems({ name, problems, notes = [] }: { name: string; problems: SheetProblem[]; notes?: ChangeNote[] }) {
+function Problems({ name, problems }: { name: string; problems: SheetProblem[] }) {
   return (
     <div className="spec-warn spec-problems" role="alert">
       <strong>{t(`${name} has ${problems.length} problem(s). Nothing was changed. Fix them in the file and upload it again.`, `${name} に問題が${problems.length}件あります。何も変更していません。ファイルを直して、もう一度アップロードしてください。`)}</strong>
@@ -489,13 +379,6 @@ function Problems({ name, problems, notes = [] }: { name: string; problems: Shee
         ))}
       </ul>
       {problems.length > 80 && <p>{t(`…and ${problems.length - 80} more.`, `…ほか ${problems.length - 80} 件。`)}</p>}
-      {notes.length > 0 && (
-        <ul className="muted">
-          {notes.map((n, i) => (
-            <li key={i}>{n.message}</li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
@@ -516,35 +399,39 @@ function PublishFields({ note, setNote, name, setName }: { note: string; setNote
   );
 }
 
-const stepClass = (n: number, at: number) => `step${n < at ? ' is-done' : n === at ? ' is-current' : ' is-later'}`;
+
+/** Step classes: done, current or later; `neutral` keeps a step that can be started any time from looking unavailable. */
+const stepClass = (n: number, at: number, neutral = false) => `step${n < at ? ' is-done' : n === at ? ' is-current' : neutral ? '' : ' is-later'}`;
+
+function StepN({ n }: { n: number }) {
+  return (
+    <span className="step-n" aria-hidden="true">
+      {n}
+    </span>
+  );
+}
 
 export default function SpecAdmin() {
   const [role, setRole] = useState<'sales' | 'editor' | null | undefined>(undefined);
   const [noApi, setNoApi] = useState(false);
   const [current, setCurrent] = useState<SpecData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [vers, setVers] = useState<VersionInfo[]>([]);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   const [name, setName] = useState(rememberedName);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Done>(null);
-  // change sheet
-  const [sheet, setSheet] = useState<Sheet>({ kind: 'idle' });
-  const [parsed, setParsed] = useState<{ name: string; rows: ChangeRow[]; notes: ChangeNote[] } | null>(null);
+  const [got, setGot] = useState(false); // the current Excel was downloaded in step 1
+  const [full, setFull] = useState<Full>({ kind: 'idle' });
+  const [fullFile, setFullFile] = useState<FullFile | null>(null);
   const [pdfs, setPdfs] = useState<PdfDoc[]>([]);
   const [pdfBusy, setPdfBusy] = useState('');
   const [anyway, setAnyway] = useState(false);
-  // whole table
-  const [full, setFull] = useState<Full>({ kind: 'idle' });
-  const [fullFile, setFullFile] = useState<FullFile | null>(null);
-  const [fullPdfs, setFullPdfs] = useState<PdfDoc[]>([]);
-  const [fullPdfBusy, setFullPdfBusy] = useState('');
-  const [fullAnyway, setFullAnyway] = useState(false);
   const [stale, setStale] = useState<Stale>({ kind: 'none' });
   const [undoOk, setUndoOk] = useState(false);
   const staleRun = useRef(0);
   const doneRef = useRef<HTMLDivElement>(null);
-  const [machine, setMachine] = useState('');
 
   /** Load the session, versions and live data; `known` is the live data when the page already has it. */
   const refresh = useCallback(async (known?: SpecData) => {
@@ -559,6 +446,7 @@ export default function SpecAdmin() {
     const [load, list] = await Promise.all([known ? Promise.resolve({ state: 'ok' as const, data: known }) : fetchSpecs(), versions().catch(() => [])]);
     setVers(list);
     setCurrent(load.state === 'ok' ? load.data : load.state === 'empty' ? EMPTY : null);
+    setLoading(false);
     if (load.state === 'error') setErr(load.detail);
   }, []);
 
@@ -573,81 +461,10 @@ export default function SpecAdmin() {
   }, [done]);
 
   const curV = vers[0]?.v ?? 0;
-  const machines = current ? machinesOf(current) : [];
-
-  // ---------------------------------------------------------------------------
-  // Change sheet
-
-  /** Apply the parsed sheet, check its rows against the PDFs, and show the preview. */
-  const evaluate = useCallback(
-    (p: { name: string; rows: ChangeRow[]; notes: ChangeNote[] }, docs: PdfDoc[]) => {
-      if (!current) return;
-      const today = localDate();
-      const first = applyChanges(current, p.rows, { today });
-      const notes = [...p.notes, ...first.notes];
-      if (first.problems.length) {
-        setSheet({ kind: 'problems', name: p.name, problems: first.problems, notes });
-        return;
-      }
-      const checks = new Map<number, PdfCheck>();
-      for (const a of first.applied) if (a.after && (a.action === 'add' || a.action === 'change')) checks.set(a.row, checkRow(a.after as never, pdfFor(a.after.d, docs)));
-      const result = applyChanges(current, p.rows, { today, checks: checks as Map<number, RowCheckResult> });
-      setAnyway(false);
-      setSheet({ kind: 'preview', name: p.name, result: { ...result, notes }, checks });
-    },
-    [current],
-  );
-
-  const onSheet = async (file: File) => {
-    setErr('');
-    setDone(null);
-    setSheet({ kind: 'reading', name: file.name });
-    try {
-      const p = parseChangeSheet(await readTable(file, CHANGE_SHEET));
-      if (p.problems.length) {
-        setParsed(null);
-        setSheet({ kind: 'problems', name: file.name, problems: p.problems, notes: p.notes });
-        return;
-      }
-      const next = { name: file.name, rows: p.rows, notes: p.notes };
-      setParsed(next);
-      // PDFs attached before the sheet: their manual number may only now be known
-      const known = [...new Set(p.rows.map((r) => r.f.d).filter(Boolean))];
-      const docs = pdfs.map((d) => (d.doc ? d : { ...d, doc: docFromFileName(d.file, known) }));
-      setPdfs(docs);
-      evaluate(next, docs);
-    } catch (e) {
-      setSheet({ kind: 'idle' });
-      setErr(t(`Could not read that file: ${String(e)}`, `ファイルを読み込めませんでした：${String(e)}`));
-    }
-  };
-
-  const onPdfs = async (files: File[]) => {
-    if (EMBED || !files.length) return;
-    setErr('');
-    setPdfBusy(files.map((f) => f.name).join(', '));
-    try {
-      const docs = await loadPdfs(files, [...new Set((parsed?.rows ?? []).map((r) => r.f.d).filter(Boolean))], pdfs);
-      setPdfs(docs);
-      if (parsed) evaluate(parsed, docs);
-    } catch (e) {
-      setErr(t(`Could not read the PDF: ${String(e)}`, `PDFを読み込めませんでした：${String(e)}`));
-    } finally {
-      setPdfBusy('');
-    }
-  };
-
-  const setPdfDoc = (file: string, doc: string) => {
-    const docs = pdfs.map((d) => (d.file === file ? { ...d, doc } : d));
-    setPdfs(docs);
-    if (parsed) evaluate(parsed, docs);
-  };
-
-  // ---------------------------------------------------------------------------
-  // Whole table
+  const hasData = !!current && current.rows.length > 0;
 
   /** Compare the uploaded table with the live one, check new and changed rows against the PDFs, show the preview. */
-  const evaluateFull = useCallback(
+  const evaluate = useCallback(
     (f: FullFile, docs: PdfDoc[]) => {
       if (!current) return;
       const today = localDate();
@@ -663,8 +480,8 @@ export default function SpecAdmin() {
       const pass = compileWhole(current, f.recs, { today });
       const checks = new Map<string, PdfCheck>();
       for (const r of pass.checkRows) checks.set(r.id, checkRow(r as never, pdfFor(r.d, docs)));
-      const whole = compileWhole(current, f.recs, { today, checks: checks as Map<string, RowCheckResult> });
-      setFullAnyway(false);
+      const whole = compileWhole(current, f.recs, { today, checks });
+      setAnyway(false);
       setFull({ kind: 'preview', name: f.name, first: false, next: { ...whole.next, site, built }, d: whole.d, whole, checks });
     },
     [current],
@@ -697,7 +514,7 @@ export default function SpecAdmin() {
     }
   };
 
-  const onFull = async (file: File) => {
+  const onFile = async (file: File) => {
     if (!current) return;
     setErr('');
     setDone(null);
@@ -716,9 +533,9 @@ export default function SpecAdmin() {
       const f: FullFile = { name: file.name, recs, stamp: readStamp(sheets) };
       setFullFile(f);
       const known = [...new Set(recs.map((r) => r.d).filter(Boolean))];
-      const docs = fullPdfs.map((d) => (d.doc ? d : { ...d, doc: docFromFileName(d.file, known) }));
-      setFullPdfs(docs);
-      evaluateFull(f, docs);
+      const docs = pdfs.map((d) => (d.doc ? d : { ...d, doc: docFromFileName(d.file, known) }));
+      setPdfs(docs);
+      evaluate(f, docs);
       if (current.rows.length > 0) void checkStale(f, compileWhole(current, recs, { today: localDate() }).d);
     } catch (e) {
       setFull({ kind: 'idle' });
@@ -726,30 +543,30 @@ export default function SpecAdmin() {
     }
   };
 
-  const fullDocs = full.kind === 'preview' && full.whole ? [...new Set(full.whole.checkRows.map((r) => r.d).filter(Boolean))] : [];
+  const checkDocs = full.kind === 'preview' && full.whole ? [...new Set(full.whole.checkRows.map((r) => r.d).filter(Boolean))] : [];
 
-  const onFullPdfs = async (files: File[]) => {
+  const onPdfs = async (files: File[]) => {
     if (EMBED || !files.length) return;
     setErr('');
-    setFullPdfBusy(files.map((f) => f.name).join(', '));
+    setPdfBusy(files.map((f) => f.name).join(', '));
     try {
-      const docs = await loadPdfs(files, fullDocs, fullPdfs);
-      setFullPdfs(docs);
-      if (fullFile) evaluateFull(fullFile, docs);
+      const docs = await loadPdfs(files, checkDocs, pdfs);
+      setPdfs(docs);
+      if (fullFile) evaluate(fullFile, docs);
     } catch (e) {
       setErr(t(`Could not read the PDF: ${String(e)}`, `PDFを読み込めませんでした：${String(e)}`));
     } finally {
-      setFullPdfBusy('');
+      setPdfBusy('');
     }
   };
 
-  const setFullPdfDoc = (file: string, doc: string) => {
-    const docs = fullPdfs.map((d) => (d.file === file ? { ...d, doc } : d));
-    setFullPdfs(docs);
-    if (fullFile) evaluateFull(fullFile, docs);
+  const setPdfDoc = (file: string, doc: string) => {
+    const docs = pdfs.map((d) => (d.file === file ? { ...d, doc } : d));
+    setPdfs(docs);
+    if (fullFile) evaluate(fullFile, docs);
   };
 
-  const cancelFull = () => {
+  const cancel = () => {
     staleRun.current++;
     setFull({ kind: 'idle' });
     setFullFile(null);
@@ -757,9 +574,9 @@ export default function SpecAdmin() {
   };
 
   // ---------------------------------------------------------------------------
-  // Publish and roll back. Nothing is downloaded by itself: the success panel offers the new master.
+  // Publish and roll back. Nothing is downloaded by itself: the success panel offers the new Excel.
 
-  const doPublish = async (next: SpecData, after: () => void) => {
+  const doPublish = async (next: SpecData) => {
     const by = name.trim();
     setBusy(true);
     setErr('');
@@ -778,7 +595,8 @@ export default function SpecAdmin() {
     const published = { ...next, version: r.version.v, updated: r.version.at };
     setDone({ v: r.version, file: masterFileName(localDate(new Date(r.version.at)), r.version.v), data: published, note: note.trim() });
     setNote('');
-    after();
+    setGot(false);
+    cancel();
     void refresh(published);
   };
 
@@ -832,38 +650,22 @@ export default function SpecAdmin() {
 
   const ready = !!note.trim() && !!name.trim() && !busy;
   const when = (at: string) => new Date(at).toLocaleString(isJa() ? 'ja-JP' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
-  const live = current && current.rows.length > 0 && (
-    <p className="flow-live">
-      {t(`Live now: version ${curV || '—'}, ${current.rows.length.toLocaleString()} values`, `公開中：版 ${curV || '—'}・${current.rows.length.toLocaleString()} 項目`)}
-    </p>
-  );
 
-  // whole table
   const fp = full.kind === 'preview' ? full : null;
-  const fullChanges = fp ? fp.d.added.length + fp.d.removed.length + fp.d.changed.length : 0;
-  const fullChecks = fp?.whole ? fp.whole.checkRows.map((r) => fp.checks.get(r.id)).filter((c): c is PdfCheck => !!c) : [];
-  const fullWarns = fullChecks.filter((c) => c.mark === 'warn').length;
+  const changes = fp ? fp.d.added.length + fp.d.removed.length + fp.d.changed.length : 0;
+  const checks = fp?.whole ? fp.whole.checkRows.map((r) => fp.checks.get(r.id)).filter((c): c is PdfCheck => !!c) : [];
+  const warns = checks.filter((c) => c.mark === 'warn').length;
   const undos = stale.kind === 'undo' ? stale.undos.length : 0;
-  const canPublishFull = !!fp && (fp.first || fullChanges > 0);
-  const fullBlocked = !ready || (fullWarns > 0 && !fullAnyway) || stale.kind === 'checking' || (undos > 0 && !undoOk);
-  const fullAt = full.kind === 'idle' || full.kind === 'reading' || full.kind === 'problems' ? 1 : canPublishFull ? 4 : 3;
-
-  // change sheet
-  const preview = sheet.kind === 'preview' ? sheet : null;
-  const warns = preview ? preview.result.applied.filter((a) => preview.checks.get(a.row)?.mark === 'warn').length : 0;
-  const sheetDocs = [...new Set((parsed?.rows ?? []).map((r) => r.f.d).filter(Boolean))];
-  const canPublish = !!preview && preview.result.applied.length > 0 && !!preview.result.next;
-  const sheetAt = sheet.kind === 'idle' || sheet.kind === 'reading' || sheet.kind === 'problems' ? 1 : canPublish ? 4 : 3;
+  const canPublish = !!fp && (fp.first || changes > 0);
+  const blocked = !ready || (warns > 0 && !anyway) || stale.kind === 'checking' || (undos > 0 && !undoOk);
+  const at = fp ? (canPublish ? 5 : 4) : full.kind === 'idle' && !got ? 1 : 2;
 
   return (
     <div className="wrap page spec-admin">
       <div className="page-head">
         <h1>{t('Update spec data', '仕様データの更新')}</h1>
         <p className="lead">
-          {t(
-            'Upload the updated master Excel (usually the file Claude returns from the current master and a new manual) under "Replace the whole table", or a change sheet for a single fix. You see every change before it goes live, and every version can be rolled back.',
-            '更新したマスターExcel（通常は、現在のマスターと新しい取説から Claude が返したファイル）を「表全体を置き換える」で、1か所だけの修正は変更シートでアップロードします。公開前にすべての変更を確認でき、どの版にも戻せます。',
-          )}{' '}
+          {t('Upload the Excel that Claude updated. You see every change before it goes live, and any version can be brought back.', 'Claude が更新したExcelをアップロードします。公開前にすべての変更を確認でき、どの版にも戻せます。')}{' '}
           <Link className="text-link" to="/how-to-update">
             {t('How to update', '更新手順')}
           </Link>
@@ -887,11 +689,14 @@ export default function SpecAdmin() {
               : t(`Published as version ${done.v.v}. Spec search shows it now.`, `版 ${done.v.v} として公開しました。仕様検索にすぐ反映されます。`)}
           </p>
           <p>
-            {t(`For the shared folder, download the new master "${done.file}", put it in 01_Active and move the old master into 04_Backup. If you use a Claude Project, replace the master there too.`, `共有フォルダ用に新しいマスター「${done.file}」をダウンロードして 01_Active に入れ、古いマスターは 04_Backup に移してください。Claude のプロジェクトを使っている場合は、そこのマスターも入れ替えます。`)}
+            {t(
+              `Optional: download the new Excel "${done.file}" and save it in 01_Active of the shared folder (move the old one to 03_Backup). If you use a Claude Project, replace the Excel there too.`,
+              `任意：新しいExcel「${done.file}」をダウンロードして共有フォルダの 01_Active に保存します（古いものは 03_Backup へ）。Claude のプロジェクトを使っている場合は、そこのExcelも入れ替えます。`,
+            )}
           </p>
           <div className="btn-row">
             <button className="btn btn-sm btn-primary" onClick={() => void downloadMaster(done.data, done.v.v, { at: done.v.at, by: done.v.by, note: done.note })}>
-              {t('Download the new master', '新しいマスターをダウンロード')}
+              {t('Download the new Excel', '新しいExcelをダウンロード')}
             </button>
             <Link className="btn btn-sm btn-secondary" to="/">
               {t('Open Spec search', '仕様検索を開く')}
@@ -900,20 +705,54 @@ export default function SpecAdmin() {
         </div>
       )}
 
-      <section className="card spec-admin-step spec-admin-main" aria-labelledby="full-title">
+      <section className="card spec-admin-step spec-admin-main" aria-labelledby="flow-title">
         <div className="flow-head">
-          <h2 id="full-title">{t('Replace the whole table', '表全体を置き換える')}</h2>
-          {live}
+          <h2 id="flow-title">{t('Update the spec table', '仕様表を更新する')}</h2>
+          {hasData && <p className="flow-live">{t(`Live now: version ${curV || '—'}, ${current.rows.length.toLocaleString()} values`, `公開中：版 ${curV || '—'}・${current.rows.length.toLocaleString()} 項目`)}</p>}
         </div>
         <ol className="steps">
-          <li className={stepClass(1, fullAt)}>
-            <span className="step-n" aria-hidden="true">
-              1
-            </span>
+          <li className={stepClass(1, at)}>
+            <StepN n={1} />
             <div className="step-body">
-              <h3 className="step-title">{t('Choose the master Excel', 'マスターのExcelを選ぶ')}</h3>
+              <h3 className="step-title">{t('Download the current Excel', '現在のExcelをダウンロード')}</h3>
+              {hasData ? (
+                <>
+                  <p className="step-hint">
+                    {t('Give it to Claude with the new manual — see ', '新しい取説と一緒に Claude に渡します（')}
+                    <Link className="text-link" to="/how-to-update">
+                      {t('How to update', '更新手順')}
+                    </Link>
+                    {t('.', '）。')}
+                  </p>
+                  <div className="btn-row">
+                    <button
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => {
+                        setGot(true);
+                        void downloadMaster(current, curV, { at: vers[0]?.at, by: vers[0]?.by, note: vers[0]?.note });
+                      }}
+                    >
+                      {t(`Download (version ${curV || '—'})`, `ダウンロード（版 ${curV || '—'}）`)}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="step-hint">
+                  {current
+                    ? t('No data yet. Upload the master Excel in step 2.', 'まだデータがありません。手順2でマスターのExcelをアップロードしてください。')
+                    : loading
+                      ? t('Loading…', '読み込み中…')
+                      : t('The current data could not be loaded.', '現在のデータを読み込めませんでした。')}
+                </p>
+              )}
+            </div>
+          </li>
+          <li className={stepClass(2, at, true)}>
+            <StepN n={2} />
+            <div className="step-body">
+              <h3 className="step-title">{t('Upload the updated Excel', '更新したExcelをアップロード')}</h3>
               <label className="file-field">
-                <span className="step-hint">{t('The complete master (.xlsx), for example the file Claude returned. Every row in it replaces the current table.', '完全なマスター（.xlsx）。たとえば Claude が返したファイルです。その内容で現在の表を置き換えます。')}</span>
+                <span className="step-hint">{t('The complete Excel file (.xlsx) that Claude returned.', 'Claude が返したExcelファイル（.xlsx、全行入り）。')}</span>
                 <input
                   type="file"
                   accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -921,7 +760,7 @@ export default function SpecAdmin() {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = '';
-                    if (f) void onFull(f);
+                    if (f) void onFile(f);
                   }}
                 />
               </label>
@@ -935,35 +774,28 @@ export default function SpecAdmin() {
               {full.kind === 'problems' && <Problems name={full.name} problems={full.problems} />}
             </div>
           </li>
-          <li className={`${stepClass(2, fullAt)} is-optional`}>
-            <span className="step-n" aria-hidden="true">
-              2
-            </span>
+          <li className={`${stepClass(3, at, true)} is-optional`}>
+            <StepN n={3} />
             <div className="step-body">
-              <PdfStep pdfs={fullPdfs} busy={fullPdfBusy} docs={fullDocs} disabled={!current || busy} onFiles={(fs) => void onFullPdfs(fs)} onDoc={setFullPdfDoc} notIn={{ en: 'is not cited by a new or changed row.', ja: 'は新しい行・変更した行にありません。' }} />
+              <PdfStep pdfs={pdfs} busy={pdfBusy} docs={checkDocs} disabled={!current || busy} onFiles={(fs) => void onPdfs(fs)} onDoc={setPdfDoc} notIn={{ en: 'is not cited by a new or changed row.', ja: 'は新しい行・変更した行にありません。' }} />
             </div>
           </li>
-          <li className={stepClass(3, fullAt)}>
-            <span className="step-n" aria-hidden="true">
-              3
-            </span>
+          <li className={stepClass(4, at)}>
+            <StepN n={4} />
             <div className="step-body">
               <h3 className="step-title">{t('Check the changes', '変更内容を確認')}</h3>
               {!fp ? (
-                <p className="step-hint">{t('Every row that differs from the live table appears here once a file is chosen.', 'ファイルを選ぶと、現在の表と違うすべての行がここに表示されます。')}</p>
+                <p className="step-hint">{t('Every row that differs from the live table is listed here.', '現在の表と違う行がすべてここに表示されます。')}</p>
               ) : fp.first ? (
                 <p>{t(`First load: ${fp.next.rows.length.toLocaleString()} values.`, `初回登録：${fp.next.rows.length.toLocaleString()}項目。`)}</p>
               ) : (
                 <>
                   <StaleBox stale={stale} undoOk={undoOk} setUndoOk={setUndoOk} />
-                  {fullChanges === 0 && !fp.whole?.ignored.length ? (
-                    <p className="muted">{t('No changes compared with the current data.', '現在のデータから変更はありません。')}</p>
+                  {changes === 0 && !fp.whole?.ignored.length ? (
+                    <p className="muted">{t('No changes compared with the live table.', '現在の表から変更はありません。')}</p>
                   ) : (
                     <>
-                      <CheckSummary
-                        total={t(`${shownChanged(fp.d, fp.whole).length} changed · ${fp.d.added.length} added · ${fp.d.removed.length} removed`, `変更 ${shownChanged(fp.d, fp.whole).length}・追加 ${fp.d.added.length}・削除 ${fp.d.removed.length}`)}
-                        checks={fullChecks}
-                      />
+                      <CheckSummary total={t(`${shownChanged(fp.d, fp.whole).length} changed · ${fp.d.added.length} added · ${fp.d.removed.length} removed`, `変更 ${shownChanged(fp.d, fp.whole).length}・追加 ${fp.d.added.length}・削除 ${fp.d.removed.length}`)} checks={checks} />
                       <DiffList d={fp.d} whole={fp.whole} checks={fp.checks} />
                     </>
                   )}
@@ -971,34 +803,30 @@ export default function SpecAdmin() {
               )}
             </div>
           </li>
-          <li className={stepClass(4, fullAt)}>
-            <span className="step-n" aria-hidden="true">
-              4
-            </span>
+          <li className={stepClass(5, at)}>
+            <StepN n={5} />
             <div className="step-body">
               <h3 className="step-title">{t('Publish', '公開')}</h3>
-              {!canPublishFull ? (
+              {!canPublish ? (
                 <p className="step-hint">{t('Write what changed and your name, then publish.', '変更内容と氏名を書いて公開します。')}</p>
               ) : (
                 <>
                   <PublishFields note={note} setNote={setNote} name={name} setName={setName} />
-                  {fullWarns > 0 && (
+                  {warns > 0 && (
                     <label className="spec-anyway">
-                      <input type="checkbox" checked={fullAnyway} onChange={(e) => setFullAnyway(e.target.checked)} />
-                      <span>
-                        {t(`${fullWarns} value(s) were not found on their PDF page (⚠). I have looked at the page and want to publish anyway.`, `${fullWarns}件の値がPDFのページで確認できませんでした（⚠）。ページを確認したうえで公開します。`)}
-                      </span>
+                      <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} />
+                      <span>{t(`${warns} value(s) were not found on their PDF page (⚠). I have looked at the page and want to publish anyway.`, `${warns}件の値がPDFのページで確認できませんでした（⚠）。ページを確認したうえで公開します。`)}</span>
                     </label>
                   )}
                   <div className="btn-row">
-                    <button className="btn btn-primary" disabled={fullBlocked} onClick={() => void doPublish(fp!.next, cancelFull)}>
+                    <button className="btn btn-primary" disabled={blocked} onClick={() => void doPublish(fp!.next)}>
                       {busy ? t('Publishing…', '公開中…') : t('Publish', '公開する')}
                     </button>
-                    <button className="btn btn-secondary" onClick={cancelFull}>
+                    <button className="btn btn-secondary" onClick={cancel}>
                       {t('Cancel', 'キャンセル')}
                     </button>
                   </div>
-                  {fullBlocked && !busy && (
+                  {blocked && !busy && (
                     <p className="small muted step-after">
                       {!ready
                         ? t('Fill in the note and Updated by to publish.', '公開するには変更内容と更新者を入力してください。')
@@ -1016,173 +844,11 @@ export default function SpecAdmin() {
         </ol>
       </section>
 
-      <section className="card spec-admin-step spec-admin-main spec-admin-sheet" aria-labelledby="apply-title">
-        <div className="flow-head">
-          <h2 id="apply-title">
-            {t('Apply a change sheet', '変更シートを適用')} <span className="flow-sub">{t('for a single fix', '1か所だけ直すとき')}</span>
-          </h2>
-        </div>
-        <ol className="steps">
-          <li className={stepClass(1, sheetAt)}>
-            <span className="step-n" aria-hidden="true">
-              1
-            </span>
-            <div className="step-body">
-              <h3 className="step-title">{t('Choose the change sheet', '変更シートを選ぶ')}</h3>
-              <label className="file-field">
-                <span className="step-hint">{t('The Excel file (.xlsx) with one row per change.', '1行に1つの変更を書いたExcelファイル（.xlsx）です。')}</span>
-                <input
-                  type="file"
-                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                  disabled={!current || sheet.kind === 'reading' || busy}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void onSheet(f);
-                  }}
-                />
-              </label>
-              {sheet.kind === 'reading' && <p className="muted small">{t(`Reading ${sheet.name}…`, `${sheet.name} を読み込み中…`)}</p>}
-              {sheet.kind === 'preview' && <p className="file-chosen">{sheet.name}</p>}
-              {sheet.kind === 'problems' && <Problems name={sheet.name} problems={sheet.problems} notes={sheet.notes} />}
-            </div>
-          </li>
-          <li className={`${stepClass(2, sheetAt)} is-optional`}>
-            <span className="step-n" aria-hidden="true">
-              2
-            </span>
-            <div className="step-body">
-              <PdfStep pdfs={pdfs} busy={pdfBusy} docs={sheetDocs} disabled={!current || busy} onFiles={(fs) => void onPdfs(fs)} onDoc={setPdfDoc} notIn={{ en: 'is not in the change sheet.', ja: 'は変更シートにありません。' }} />
-            </div>
-          </li>
-          <li className={stepClass(3, sheetAt)}>
-            <span className="step-n" aria-hidden="true">
-              3
-            </span>
-            <div className="step-body">
-              <h3 className="step-title">{t('Check the changes', '変更内容を確認')}</h3>
-              {!preview ? (
-                <p className="step-hint">{t('Every change appears here, by machine, once a change sheet is chosen.', '変更シートを選ぶと、ここに機種ごとのすべての変更が表示されます。')}</p>
-              ) : preview.result.applied.length === 0 ? (
-                <p className="muted">{t('This sheet changes nothing.', 'このシートで変わるものはありません。')}</p>
-              ) : (
-                <>
-                  <CheckSummary total={t(`${preview.result.applied.length} change(s) in ${preview.name}`, `${preview.name}：${preview.result.applied.length}件の変更`)} checks={[...preview.checks.values()]} />
-                  <ChangePreview result={preview.result} checks={preview.checks} />
-                </>
-              )}
-              {preview && preview.result.notes.length > 0 && (
-                <ul className="small muted step-notes">
-                  {preview.result.notes.map((n, i) => (
-                    <li key={i}>
-                      {n.row > 0 && `${t('Row', '行')} ${n.row}: `}
-                      {n.message}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </li>
-          <li className={stepClass(4, sheetAt)}>
-            <span className="step-n" aria-hidden="true">
-              4
-            </span>
-            <div className="step-body">
-              <h3 className="step-title">{t('Publish', '公開')}</h3>
-              {!canPublish ? (
-                <p className="step-hint">{t('Write what changed and your name, then publish.', '変更内容と氏名を書いて公開します。')}</p>
-              ) : (
-                <>
-                  <PublishFields note={note} setNote={setNote} name={name} setName={setName} />
-                  {warns > 0 && (
-                    <label className="spec-anyway">
-                      <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} />
-                      <span>
-                        {t(`${warns} value(s) were not found on their PDF page (⚠). I have looked at the page and want to publish anyway.`, `${warns}件の値がPDFのページで確認できませんでした（⚠）。ページを確認したうえで公開します。`)}
-                      </span>
-                    </label>
-                  )}
-                  <div className="btn-row">
-                    <button className="btn btn-primary" disabled={!ready || (warns > 0 && !anyway)} onClick={() => void doPublish(preview!.result.next!, () => setSheet({ kind: 'idle' }))}>
-                      {busy ? t('Publishing…', '公開中…') : t('Publish', '公開する')}
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => {
-                        setSheet({ kind: 'idle' });
-                        setParsed(null);
-                      }}
-                    >
-                      {t('Cancel', 'キャンセル')}
-                    </button>
-                  </div>
-                  {!ready && !busy && <p className="small muted step-after">{t('Fill in the note and Updated by to publish.', '公開するには変更内容と更新者を入力してください。')}</p>}
-                </>
-              )}
-            </div>
-          </li>
-        </ol>
-      </section>
-
-      <div className="admin-more">
-        <section className="admin-panel spec-admin-step" aria-labelledby="dl-title">
-          <h2 id="dl-title">{t('Current data and downloads', '現在のデータとダウンロード')}</h2>
-          {current && current.rows.length > 0 ? (
-            <dl className="admin-facts">
-              <div>
-                <dt>{t('Version', '版')}</dt>
-                <dd>{curV || '—'}</dd>
-              </div>
-              <div>
-                <dt>{t('Values', '項目数')}</dt>
-                <dd>{current.rows.length.toLocaleString()}</dd>
-              </div>
-              <div>
-                <dt>{t('Machines', '機種')}</dt>
-                <dd>{machines.length}</dd>
-              </div>
-              {vers[0] && (
-                <div className="admin-facts-wide">
-                  <dt>{t('Last change', '最終更新')}</dt>
-                  <dd>
-                    {when(vers[0].at)} · {vers[0].by || '—'}
-                    {vers[0].note && <span className="admin-facts-note">{vers[0].note}</span>}
-                  </dd>
-                </div>
-              )}
-            </dl>
-          ) : (
-            <p className="muted">{t('No data yet. Load the master Excel under "Replace the whole table" above.', 'まだデータがありません。上の「表全体を置き換える」でマスターのExcelを読み込んでください。')}</p>
-          )}
-          <div className="btn-row">
-            {current && current.rows.length > 0 && (
-              <button className="btn btn-sm btn-secondary" onClick={() => void downloadMaster(current, curV, { at: vers[0]?.at, by: vers[0]?.by, note: vers[0]?.note })}>
-                {t('Download the master Excel', 'マスターのExcelをダウンロード')}
-              </button>
-            )}
-            <button className="btn btn-sm btn-secondary" onClick={() => void downloadTemplate()}>
-              {t('Download the change-sheet template', '変更シートのテンプレートをダウンロード')}
-            </button>
-          </div>
-          {machines.length > 0 && (
-            <div className="spec-admin-machine">
-              <select className="search" value={machine} onChange={(e) => setMachine(e.target.value)} aria-label={t('Machine', '機種')}>
-                <option value="">{t('Choose a machine…', '機種を選ぶ…')}</option>
-                {machines.map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-              <button className="btn btn-sm btn-secondary" disabled={!machine} onClick={() => current && void downloadMachineRows(current, machine)}>
-                {t("Download this machine's rows", 'この機種の行をダウンロード')}
-              </button>
-            </div>
-          )}
-        </section>
-
-        {vers.length > 0 && (
+      {vers.length > 0 && (
+        <div className="admin-more">
           <section className="admin-panel spec-admin-versions" aria-labelledby="ver-title">
-            <h2 id="ver-title">{t('Versions', '版の履歴')}</h2>
-            <p className="small muted">{t('Rolling back makes an earlier version current again, as a new version. Updated by is recorded for it too.', '元に戻すと、前の版が新しい版として現在の版になります。そのときも更新者が記録されます。')}</p>
+            <h2 id="ver-title">{t('Version history', '版の履歴')}</h2>
+            <p className="small muted">{t('"Roll back to this" makes an earlier version current again, as a new version. Your name is recorded.', '「この版に戻す」で前の版が新しい版として現在の版になります。更新者の名前が記録されます。')}</p>
             <table className="data-table spec-versions-table">
               <thead>
                 <tr>
@@ -1220,9 +886,8 @@ export default function SpecAdmin() {
               </tbody>
             </table>
           </section>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
-

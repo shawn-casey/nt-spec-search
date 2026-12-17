@@ -1,7 +1,6 @@
 // Whole-table uploads: the site decides the check status. Made-up data only.
 import { describe, expect, it } from 'vitest';
-import type { RowCheckResult } from './changeSheet';
-import { checkRow, type PdfDoc } from './pdfCheck';
+import { checkRow, type PdfDoc, type RowCheckResult } from './pdfCheck';
 import { parseSheet, readStamp, sheetRows, stampLine, toRecords, type Rec, type SpecData } from './specSheet';
 import { compileWhole } from './wholeTable';
 

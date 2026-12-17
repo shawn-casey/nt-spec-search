@@ -1,7 +1,7 @@
 /**
- * Checking change-sheet rows against the manual PDF, in the browser.
+ * Checking uploaded rows against the manual PDF, in the browser.
  *
- * For each Add or Change row whose Document matches an attached PDF:
+ * For each new or changed row of an uploaded Excel whose Document matches an attached PDF:
  *   1. find the cited page: the PDF's own page labels if it has them, else the page number printed
  *      in the page's header or footer ("16-2", "APP－3", "付録－2"), else every page;
  *   2. check that every metric figure of the Value is on that page (inch and gallon conversions in
@@ -13,8 +13,10 @@
  * Pure functions here; the PDF is read by extractPdf() with pdf.js, passed in by the caller
  * (pdfLoad.ts in the browser, the legacy build in Node scripts), so this file stays light.
  */
-import { keyText } from './changeSheet.ts';
-import { docKind } from './specSearch.ts';
+import { docKind, norm } from './specSearch.ts';
+
+/** Key text: case, width, spaces and PDF hyphenation do not matter ("diame- ter" = "diameter"). */
+export const keyText = (s: string) => norm(s ?? '').replace(/\s+/g, '');
 
 /** Documents the check never reads: the General Catalog E0701, the Options Guide and web pages (machine configuration rows). */
 export const noPdfDoc = (doc: string) => doc === 'E0701' || docKind(doc) === 'guide' || docKind(doc) === 'web';
@@ -44,6 +46,9 @@ export interface PdfCheck {
   itemFound: boolean;
   why: { en: string; ja: string }; // one line for the preview
 }
+
+/** The part of a check that decides a row's status (see wholeTable.ts). */
+export type RowCheckResult = Pick<PdfCheck, 'mark' | 'solid' | 'doc' | 'page'>;
 
 // ---------------------------------------------------------------------------
 // Text helpers

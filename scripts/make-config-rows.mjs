@@ -27,7 +27,7 @@
 //
 // Always writes src/data/private/configRows.json. With --write it also backs up specTable.json once
 // (specTable.before-config.json), replaces earlier generated rows (status cat/dv) in specTable.json with
-// these, and writes "Nakamura-Tome spec table (master) with configuration.xlsx" for "Replace the whole table".
+// these, and writes "Nakamura-Tome spec table (master) with configuration.xlsx" to upload on the Update data page.
 //
 // The search reads these rows by their wording (src/lib/specSearch.ts, "machine configuration"): keep the
 // group and item names and the first words of the Position and Type values in step with it.

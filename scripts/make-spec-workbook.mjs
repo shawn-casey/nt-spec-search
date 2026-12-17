@@ -2,7 +2,7 @@
 //   npm run specs:workbook                         ->  src/data/private/Nakamura-Tome spec table (master).xlsx
 //   npm run specs:workbook -- ja --out "Name.xlsx"  ->  src/data/private/Name.xlsx (headers: en or ja, default ja)
 //   --version N --by Name                           ->  the version stamp on the "How to edit" sheet
-// Upload that file on the site's Update data page (#/update), under "Replace the whole table".
+// Upload that file on the site's Update data page (#/update).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import writeXlsxFile from 'write-excel-file/node';

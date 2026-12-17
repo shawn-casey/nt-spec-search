@@ -117,7 +117,7 @@ describe('a whole-table upload with new checked rows', () => {
     expect(whole.slice(3).map((r) => r.s)).toEqual(['2x', 'tx', 'ed']);
     expect(whole[3].x).toBe('ブレーカ定格電流 = 100以上 (4800000JAA p.9-1)');
     expect(whole.slice(0, 3).map((r) => r.s)).toEqual(['ej', 'ej', '2x']);
-    // a change sheet (no trust): new rows are staff edits
+    // without trust: new rows are staff edits
     expect(toRecords(compile(tiny, added, '2026-12-16')).slice(3).map((r) => r.s)).toEqual(['ed', 'ed', 'ed']);
   });
 });
@@ -127,7 +127,7 @@ describe('generated rows (status cat / dv)', () => {
     cols: ['id', 'm', 'e', 'l', 'g', 'i', 'o', 'v', 'u', 'r', 'd', 'p', 's'],
     rows: [['R00001', 'XX-100', '', 'en', 'Machine configuration', 'Tailstock', '', 'None', '', '', 'E9999', '1', 'cat']],
   };
-  it('keeps the status of new generated rows and of a whole-table upload, and marks a change-sheet edit "ed"', () => {
+  it('keeps the status of new generated rows and of a whole-table upload, and marks a staff edit "ed"', () => {
     const added = compile(gen, [...toRecords(gen), { m: 'XX-100', e: '', l: 'en', g: 'Machine configuration', i: 'Y axis', o: '', v: 'Upper turret: standard', u: '', r: '', d: 'E9999', p: '1', s: 'cat' }], '2026-12-16');
     expect(toRecords(added).map((r) => r.s)).toEqual(['cat', 'cat']);
     const edited = [{ ...toRecords(gen)[0], v: 'Option' }];
