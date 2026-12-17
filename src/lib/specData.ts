@@ -125,9 +125,18 @@ export async function publish(base: number, note: string, data: SpecData, by: st
   return res.ok && body.version ? { ok: true, version: body.version } : { ok: false, error: [body.error, body.detail].filter(Boolean).join(': ') || `HTTP ${res.status}` };
 }
 
-export async function rollback(v: number, by: string): Promise<boolean> {
+export async function rollback(v: number, by: string): Promise<VersionInfo | null> {
   const res = await fetch('/api/admin/rollback', { method: 'POST', headers: HEADERS, credentials: 'same-origin', body: JSON.stringify({ v, by }) });
-  return res.ok;
+  if (!res.ok) return null;
+  return ((await res.json().catch(() => ({}))) as { version?: VersionInfo }).version ?? null;
+}
+
+/** A stored version's data (the Worker keeps the last 30); null when it is not kept. */
+export async function fetchVersion(v: number): Promise<SpecData | null> {
+  const res = await fetch(`/api/admin/version?v=${v}`, { credentials: 'same-origin' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as SpecData;
 }
 
 /** The editor's name for "Updated by", remembered in this browser. */

@@ -262,7 +262,7 @@ function SourceFooter({ hits, note }: { hits: Hit[]; note: string }) {
             ? t('From a published spec page: maker, distributor or launch report (not a manual)', '公開されている仕様ページ（メーカー・販売店・発表記事）より（取説ではありません）')
             : t('From the catalog page (not a manual)', 'カタログのページより（取説ではありません）')
         : '';
-  const checked = generated ? generated : r.ver === 'cf' ? '' : r.ver === 'ed' ? t(`Edited by Nakamura-Tome staff${r.updated ? ` on ${r.updated}` : ''}; not re-checked against the manual`, `中村留社内で編集${r.updated ? `（${r.updated}）` : ''}。取説とは未照合です`) : r.updated && r.note ? t(`Added by Nakamura-Tome staff on ${r.updated}; the value was found on the manual page (PDF check)`, `中村留社内で追加（${r.updated}）。取説PDFの該当ページで値を確認済み`) : docKind(r.doc) === 'catalog' ? t('Value checked against the catalog page', 'カタログのページと照合済み') : t('Value checked against the manual page', '取説のページと照合済み');
+  const checked = generated ? generated : r.ver === 'cf' ? '' : r.ver === 'ed' ? t(`Edited by Nakamura-Tome staff${r.updated ? ` on ${r.updated}` : ''}; not re-checked against the manual`, `中村留社内で編集${r.updated ? `（${r.updated}）` : ''}。取説とは未照合です`) : r.updated && r.note ? t(`Added or changed by Nakamura-Tome staff on ${r.updated}; the value was found on the manual page (PDF check)`, `中村留社内で追加・変更（${r.updated}）。取説PDFの該当ページで値を確認済み`) : docKind(r.doc) === 'catalog' ? t('Value checked against the catalog page', 'カタログのページと照合済み') : t('Value checked against the manual page', '取説のページと照合済み');
   return (
     <footer className="spec-src">
       <p>

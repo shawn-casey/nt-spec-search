@@ -1,62 +1,52 @@
 /**
- * The prompt staff give Genspark (or any AI assistant) with a new manual's spec pages and the
- * change-sheet template. It fills the "Changes" sheet with one Add row per value.
- * Shown with a Copy button on the How to update page.
+ * The prompt staff give their company Claude with the current master Excel and a new manual. Claude
+ * returns the complete master with the changes applied, and the file is uploaded on the Update data page
+ * under "Replace the whole table", where every changed row is shown and checked before it goes live.
+ * Shown with a Copy button on the How to update page, and written to the shared folder by
+ * scripts/make-change-template.mjs. It is also what goes in the instructions of a Claude Project.
  */
-export const AI_PROMPT: { en: string; ja: string } = {
-  en: `You are filling in a change sheet for the Nakamura-Tome Spec Search table.
+export const CLAUDE_PROMPT: { en: string; ja: string } = {
+  en: `You are updating the master spec table of Nakamura-Tome Spec Search.
 
-Attached:
-1. The spec-table pages of a machine manual (PDF).
-2. The change-sheet template (Excel, sheet "Changes").
-3. Optional: rows of a machine already in Spec Search ("Download this machine's rows"), as an example of the naming.
+Attached (or in this project):
+1. The current master Excel ("Spec table YYYY-MM-DD vN.xlsx"), with the sheets "Specs" and "How to edit" (or 更新方法).
+2. One or more new or revised machine manuals (PDF).
+My message may also list changes to make.
 
-Task: put every value of the manual's machine specification table into the "Changes" sheet as Add rows. Only that table: skip separate tables such as optional features, chuck cylinder pressure areas, or spindle and motor combinations.
+Task: return the complete master with the values from the new manual(s), and the changes I list, applied.
 
 Rules:
-1. One row per value cell. Action: Add. ID: leave empty. Skip cells that are empty.
-2. When a table row has several value columns (for example φ42 / φ51 (OP) / φ65 (OP), or 12ST / 15ST), write one row per column and put that column's heading in Option, exactly as printed. When one value spans all the columns, write one row and leave Option empty.
-3. Machine: the model name as printed in the table heading (for example XX-100). The same on every row.
-4. Edition: leave empty, unless the manual has separate tables for different variants of the machine; then write the variant's name.
-5. Language: en for an English manual, ja for a Japanese manual. (In the document number, J at position 8 means Japanese.)
-6. Group: the section name in the left column of the table (for example Capacity, L-spindle, C-axis (option)), as printed. It applies to every row of the block it labels; the name is often printed in the middle of its block, so use the table's lines to see where a block starts and ends.
-7. Item: the item name as printed. When an item is split into sub-items (for example Pressure, then Max. and Min.), join them with a space: "Pressure Max.". When a long item name is broken over two lines, write it as one name.
-8. Value: copy the cell exactly as printed, with any inch or gallon figure in brackets (for example 50 [1.97] or 300 (11.81)) and words such as Within, to, Max. or 以内. Do not convert, round, re-format or complete anything. A cell that shows - or — is written as -.
-9. Unit: the unit column only (for example mm [in], min-1, kW). Never put the unit in Value, and never put a value in Unit.
-10. Remarks: the remark column as printed, with footnote marks such as 1) or 2) 3). Leave it empty when the remark column is empty.
-11. Document: the manual number (for example 4800000EAA). The same on every row.
-12. Page: the page number printed on that page (for example 16-2, APP-3 or 付録-3), not the page number of the PDF file.
-13. Copy text exactly: no translation, no corrections, no extra words. Skip the table's header row and the footnote texts under the table.
-14. When a cell is unclear (hard to read, or you are not sure which item or column it belongs to), write your best reading and put CHECK at the start of Remarks. Never guess silently.
-15. Reason / source: New manual <document number>. Requested by: leave empty.
+1. Return the complete master as an .xlsx file in the same format: the same sheets in the same order, the same columns with the same headers, and every row, not only the changed ones. Keep all cells as text.
+2. Keep every ID exactly as it is. Never renumber an ID, reuse it, or move it to another row.
+3. Keep the "How to edit" (更新方法) sheet exactly as it is. Its second line tells Spec Search which version the file was made from.
+4. Change only the rows that the new manual or my stated changes affect. Never touch any other row, not even to fix spacing, spelling or formatting.
+5. A new value is a new row with an empty ID. Fill Machine, Language (en/ja), Group, Item, Option, Value, Unit, Remarks, Document and Page in the same way as the existing rows of the same kind, and put it after the rows of the same machine and document.
+6. Delete a row only when I ask for it, or when the new manual replaces the document the row cites and no longer has that value.
+7. Do not edit the Check status, Pair ID or "Other manual" columns (nor Last edited and Check note). Leave them empty on new rows. Spec Search sets them.
+8. Copy each value exactly as printed in the manual, with any inch figure in brackets. Never convert units, round or re-format. The unit goes in Unit only.
+9. Page: the page number printed on the manual page (for example 1-2, 16-2 or APP-3), not the page number of the PDF file. Document: the manual number (for example 4800000EAA).
+10. If the English and Japanese manuals disagree, do not pick one: write the difference in "Conflict note (EN)" and "Conflict note (JA)" and tell me.
+11. At the end of the chat (not in the file), list every change, one line each: the ID (or "new row"), machine, item, old value → new value, and the page. Then list anything you were not sure about.`,
 
-Output: only the "Changes" sheet, as an Excel file (.xlsx), with the template's header row and all cells as text. No other sheets, no summary.`,
+  ja: `中村留 Spec Search（仕様検索）の仕様表のマスターを更新してください。
 
-  ja: `中村留 Spec Search（仕様検索）の仕様表に追加する「変更シート」を作成してください。
+添付ファイル（またはこのプロジェクトのファイル）：
+1. 現在のマスターExcel（「Spec table YYYY-MM-DD vN.xlsx」）。シートは「Specs」と「更新方法」（または How to edit）です。
+2. 新しい、または改訂された機械の取扱説明書（PDF、1つ以上）。
+メッセージに変更内容を書くこともあります。
 
-添付ファイル：
-1. 機械の取扱説明書の仕様表のページ（PDF）
-2. 変更シートのテンプレート（Excel、シート名「Changes」）
-3. 任意：Spec Search にすでにある機種の行（「この機種の行をダウンロード」）。項目名の書き方の例です。
-
-作業：取説の機械仕様の表にあるすべての値を、「Changes」シートに「追加」（Add）の行として入力してください。対象はその表だけです。付加機械仕様（オプション）の表、チャックシリンダの受圧面積の表、主軸とモータの組み合わせの表などの別の表は入れません。
+作業：新しい取説の値と、私が書いた変更を反映した、完全なマスターを返してください。
 
 ルール：
-1. 値のセル1つにつき1行。操作（Action）は Add、ID は空欄。空のセルは飛ばします。
-2. 表の1行に値の列が複数ある場合（例：φ42 / φ51 (OP) / φ65 (OP)、12ST / 15ST）は、列ごとに1行にし、その列の見出しを印刷どおりに「オプション」（Option）に書きます。1つの値がすべての列にまたがっている場合は1行にし、オプションは空欄にします。
-3. 機種（Machine）：表の見出しに印刷されている機種名（例：XX-100）。全行同じです。
-4. 版・仕様（Edition）：空欄。ただし、取説に機械のバリエーションごとの別々の表がある場合は、そのバリエーション名を書きます。
-5. 言語（Language）：英語版の取説は en、日本語版は ja。（資料番号の8文字目が J なら日本語版です。）
-6. 分類（Group）：表の左の列にある区分名（例：能力、容量／L側主軸／C軸 (オプション)）を印刷どおりに。その区分の枠に入る全行に同じ分類を書きます。区分名は枠の縦の中央に印刷されていることが多いので、表の罫線で区分の始まりと終わりを確かめてください。
-7. 項目（Item）：印刷どおりの項目名。項目が細分されている場合（例：「使用圧力」の下に「最高」「最低」）は、スペースでつないで「使用圧力 最高」とします。長い項目名が2行に分かれている場合は、1つの名前として書きます。
-8. 値（Value）：セルを印刷どおりに正確に写します。インチやガロンの括弧書き（例：50 [1.97]、300 (11.81)）や「以内」「~」「Max.」などの語も含めます。換算・四捨五入・書式の変更・補完はしません。「-」「—」だけのセルは - と書きます。
-9. 単位（Unit）：単位の列だけ（例：mm、min-1、kW）。値に単位を入れない。単位の列に値を入れない。
-10. 備考（Remarks）：備考の列を印刷どおりに。1) や 2) 3) などの注記番号も含めます。備考が空なら空欄。
-11. 資料番号（Document）：取説の番号（例：4800000JAA）。全行同じです。
-12. ページ（Page）：そのページに印刷されているページ番号（例：16-2、付録-3、APP-3）。PDFファイルのページ番号ではありません。
-13. 文字は正確に写します。翻訳・修正・言葉の追加はしません。表の見出し行と、表の下の注記の本文は入れません。
-14. 読みにくいセルや、どの項目・どの列の値かはっきりしないセルは、いちばん確からしい読みを書いたうえで、備考の先頭に CHECK と書きます。黙って推測しないでください。
-15. 理由・出典（Reason / source）：New manual <資料番号>。依頼者（Requested by）：空欄。
-
-出力：「Changes」シートだけを Excel ファイル（.xlsx）で。テンプレートの見出し行をそのまま使い、すべてのセルを文字列にします。他のシートや説明文は不要です。`,
+1. 完全なマスターを同じ形式の .xlsx ファイルで返します。同じシートを同じ順番で、同じ列を同じ見出しで、変更した行だけでなくすべての行を含めます。セルはすべて文字列のままにします。
+2. IDはすべてそのまま残します。番号の振り直し、再利用、別の行への移動はしません。
+3. 「更新方法」（How to edit）シートは一切変えずに残します。2行目は、このファイルがどの版から作られたかを Spec Search に伝えるものです。
+4. 変更するのは、新しい取説または私が書いた変更に関係する行だけです。それ以外の行には、スペース・表記・書式の修正であっても触れないでください。
+5. 新しい値は、IDを空欄にした新しい行にします。機種・言語（en/ja）・分類・項目・オプション・値・単位・備考・資料番号・ページは、同じ種類の既存の行と同じように書き、同じ機種・同じ資料の行のあとに入れます。
+6. 行を削除するのは、私が指示したとき、または新しい取説がその行の資料に置き換わり、その値がもう載っていないときだけです。
+7. 「確認状態」「対応行ID」「他言語の取説」の列（「最終編集日」「確認メモ」も）は編集しません。新しい行では空欄にします。これらは Spec Search が設定します。
+8. 値は取説に印刷されたとおりに正確に写します。インチの括弧書きも含めます。単位の換算・四捨五入・書式の変更はしません。単位は「単位」の列だけに書きます。
+9. ページ：取説のページに印刷されているページ番号（例：1-2、16-2、付録-3）。PDFファイルのページ番号ではありません。資料番号：取説の番号（例：4800000JAA）。
+10. 英語版と日本語版の取説で値が違う場合は、どちらかを選ばず、違いを「相違メモ（英）」と「相違メモ（日）」に書いて知らせてください。
+11. チャットの最後に（ファイルの中ではなく）、すべての変更を1行に1つずつ一覧にしてください：ID（新しい行なら「新規」）、機種、項目、変更前の値 → 変更後の値、ページ。そのあとに、確信が持てなかった点を書いてください。`,
 };

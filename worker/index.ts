@@ -10,7 +10,7 @@
  *     EDITOR_PASSWORD  also opens the Update data page (publish, roll back)
  *   Changing a password logs out everyone who used the old one.
  * - Every publish is kept as a version, so any update can be rolled back. Every publish and
- *   rollback records who did it ("by", required).
+ *   rollback records who did it ("by", required). GET /api/admin/version?v=N returns a kept version's data.
  */
 
 interface Env {
@@ -170,6 +170,18 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
 
   if (path === '/api/admin/versions' && method === 'GET') {
     return json({ versions: await readIndex(env) });
+  }
+
+  // One stored version's data (the last KEEP_VERSIONS are kept), so the Update data page can see what
+  // the versions after an uploaded file's version changed.
+  if (path === '/api/admin/version' && method === 'GET') {
+    const raw = new URL(req.url).searchParams.get('v') ?? '';
+    const v = /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
+    if (!v) return json({ error: 'bad request' }, 400);
+    const index = await readIndex(env);
+    const body = index.some((x) => x.v === v) ? await env.SPECS.get(`specs:v:${v}`, 'text') : null;
+    if (!body) return json({ error: 'not-found' }, 404);
+    return new Response(body, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store' } });
   }
 
   if (path === '/api/admin/publish' && method === 'POST') {

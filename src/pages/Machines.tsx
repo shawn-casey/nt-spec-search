@@ -83,7 +83,7 @@ export default function Machines() {
   );
 }
 
-/** This machine's rows as a change sheet (exact naming and IDs), for a change sheet or the AI prompt. */
+/** This machine's rows as a change sheet (exact naming and IDs), for a change sheet. */
 function MachineRowsButton({ name }: { name: string }) {
   const [busy, setBusy] = useState(false);
   if (import.meta.env.VITE_SPECS_EMBED === '1') return null; // the offline copy may not have the site's current IDs
