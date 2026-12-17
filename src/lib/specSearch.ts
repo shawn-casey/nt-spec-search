@@ -236,7 +236,7 @@ export const CFG_CONCEPTS: Concept[] = [
   },
   {
     id: 'cfg_turrets', en: 'number of turrets', ja: 'タレット数', config: 'strong',
-    q: /how many (turrets|tool units)|number of (turrets|tool units)|turret count|\bturrets\b.*\b(how many|count)\b|(タレット|刃物台)(の|は|が)?(数|個数|台数|何個|何台|いくつ|なん個|なん台)|何(個|台)の?(タレット|刃物台)/,
+    q: /how many (turrets?|tool units?)|number of (turrets?|tool units?)|turrets? count|count of turrets?|\bturrets?\b(?!.*\b(tools?|stations?|positions?|pockets?)\b).*\b(how many|count)\b|(タレット|刃物台)(の|は|が)?(数|個数|台数|何個|何台|いくつ|なん個|なん台)|何(個|台)の?(タレット|刃物台)/,
     qNot: /station|tool positions|ステーション|本数|割出数/,
     row: /›\s?(number of turrets \/ tool units|タレット・工具ユニットの数)$/,
   },
@@ -266,7 +266,7 @@ export const CFG_CONCEPTS: Concept[] = [
   },
   {
     id: 'cfg_spindles', en: 'number of spindles', ja: '主軸数', config: 'strong',
-    q: /how many spindles|number of spindles|spindle count|twin[- ]spindle|\bspindles\b.*\bhow many\b|主軸(の|は|が)?(数|何個|何本|いくつ|何軸)|主軸数|スピンドル(の|は|が)?(数|何個|何本|いくつ)|スピンドル数|\b(do(es)?|is there|has|have|with|equipped|comes? with|any)\b.*\b(sub|second|2nd|opposed)[- ]?spindle|(サブ|第2|第二|背面)主軸(は|が)?(ある|あり|付|有無|搭載)|又兵衛(は|が)?(ある|あり|付|有無|搭載)/,
+    q: /how many spindles?(?! (speeds?|rpm|motors?|ranges?|gears?|steps?))\b|number of spindles?\b(?! (speeds?|rpm|motors?|ranges?|gears?|steps?))|spindles? count|twin[- ]spindle|\bspindles\b.*\bhow many\b|主軸(の|は|が)?(数|何個|何本|いくつ|何軸)|主軸数|スピンドル(の|は|が)?(数|何個|何本|いくつ)|スピンドル数|\b(do(es)?|is there|has|have|with|equipped|comes? with|any)\b.*\b(sub|second|2nd|opposed)[- ]?spindle|(サブ|第2|第二|背面)主軸(は|が)?(ある|あり|付|有無|搭載)|又兵衛(は|が)?(ある|あり|付|有無|搭載)/,
     qNot: new RegExp(`${CFG_SPEC}|nose|端|bore|hole|穴|chuck|チャック|\\bbar\\b|棒材`),
     row: /›\s?(number of spindles|主軸数)$/,
   },
